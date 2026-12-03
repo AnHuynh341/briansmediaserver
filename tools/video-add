@@ -999,8 +999,9 @@ def select_catalog_video(catalog):
                 or group.get("id", "Untitled")
                 for group in groups
             ]
+            group_title = "Anime series" if kind == "anime" else "YouTube channel"
             group_index = choose_numbered(
-                f"Choose a {library_label[:-1] if library_label.endswith('s') else library_label}",
+                f"Choose a {group_title}",
                 group_labels,
                 allow_back=True,
             )
@@ -1154,10 +1155,16 @@ def add_subtitle() -> int:
         converted_file = Path(directory) / "subtitle.vtt"
         converted_file.write_text(webvtt, encoding="utf-8")
         info(f"Uploading subtitle to {remote_path}")
-        subprocess.run(
-            ["rclone", "copyto", str(converted_file), remote_path, "--progress"],
-            check=True,
-        )
+        try:
+            subprocess.run(
+                ["rclone", "copyto", str(converted_file), remote_path, "--progress"],
+                check=True,
+            )
+        except subprocess.CalledProcessError as error:
+            die(
+                f"rclone could not upload the subtitle (exit code {error.returncode}). "
+                "The Appwrite catalog was not changed."
+            )
 
         verification = subprocess.run(
             ["rclone", "lsjson", "--stat", remote_path],
