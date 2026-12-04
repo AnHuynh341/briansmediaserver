@@ -28,23 +28,66 @@
       --text-sub: #cbb8bf;
       --christmas-frost-line: rgba(255, 218, 223, .30);
       --christmas-red: #cf263f;
-      --christmas-snow:
-        radial-gradient(circle at 17px 19px, rgba(255, 255, 255, .28) 1px, transparent 1.8px),
-        radial-gradient(circle at 59px 47px, rgba(255, 255, 255, .19) 1.2px, transparent 2px),
-        radial-gradient(circle at 101px 89px, rgba(255, 255, 255, .22) .8px, transparent 1.6px);
+      --christmas-snow-far: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22320%22%20height%3D%22360%22%20viewBox%3D%220%200%20320%20360%22%3E%3Cg%20transform%3D%22translate(24%2035)%20rotate(12)%20scale(0.52)%22%20opacity%3D%220.33%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(196%2091)%20rotate(25)%20scale(0.6)%22%20opacity%3D%220.28%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(102%20167)%20rotate(0)%20scale(0.46)%22%20opacity%3D%220.42%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(283%20224)%20rotate(16)%20scale(0.62)%22%20opacity%3D%220.34%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(51%20308)%20rotate(43)%20scale(0.55)%22%20opacity%3D%220.37%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(229%20337)%20rotate(8)%20scale(0.45)%22%20opacity%3D%220.3%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%22146%22%20cy%3D%2221%22%20r%3D%221%22%20fill%3D%22white%22%20opacity%3D%220.28%22%2F%3E%3Ccircle%20cx%3D%22296%22%20cy%3D%22145%22%20r%3D%221.2%22%20fill%3D%22white%22%20opacity%3D%220.32%22%2F%3E%3Ccircle%20cx%3D%22162%22%20cy%3D%22269%22%20r%3D%220.9%22%20fill%3D%22white%22%20opacity%3D%220.34%22%2F%3E%3C%2Fsvg%3E");
+      --christmas-snow-near: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22520%22%20height%3D%22540%22%20viewBox%3D%220%200%20520%20540%22%3E%3Cg%20transform%3D%22translate(66%2083)%20rotate(12)%20scale(1.12)%22%20opacity%3D%220.65%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(366%2039)%20rotate(34)%20scale(0.88)%22%20opacity%3D%220.57%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(235%20194)%20rotate(9)%20scale(1.3)%22%20opacity%3D%220.53%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(481%20272)%20rotate(27)%20scale(0.8)%22%20opacity%3D%220.6%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(114%20345)%20rotate(40)%20scale(0.97)%22%20opacity%3D%220.61%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(343%20462)%20rotate(17)%20scale(1.08)%22%20opacity%3D%220.56%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Cg%20transform%3D%22translate(28%20501)%20rotate(7)%20scale(0.78)%22%20opacity%3D%220.52%22%3E%3Cpath%20d%3D%22M0%20-5V5M-4.33%20-2.5L4.33%202.5M-4.33%202.5L4.33%20-2.5M-1.6%20-3.4L0%20-2L1.6%20-3.4M-1.6%203.4L0%202L1.6%203.4%22%20stroke%3D%22white%22%20stroke-width%3D%22.85%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%22416%22%20cy%3D%22142%22%20r%3D%221.5%22%20fill%3D%22white%22%20opacity%3D%220.43%22%2F%3E%3Ccircle%20cx%3D%22180%22%20cy%3D%22418%22%20r%3D%221.5%22%20fill%3D%22white%22%20opacity%3D%220.45%22%2F%3E%3C%2Fsvg%3E");
       --christmas-trim: linear-gradient(90deg, transparent, #e62e48 22%, #fff8f8 50%, #e62e48 78%, transparent);
     }
 
-    /* Quiet, static snow: no animation, overlay, canvas or event handlers. */
+    /* Seamless drifting snow, painted behind content (no overlay or JS loop).
+       Registered lengths interpolate even where the base background is !important. */
+    @property --christmas-snow-y {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @property --christmas-snow-drift {
+      syntax: "<length>";
+      inherits: false;
+      initial-value: 0px;
+    }
+    @keyframes christmas-snowfall {
+      from { --christmas-snow-y: 0px; }
+      to { --christmas-snow-y: 360px; }
+    }
+    @keyframes christmas-snow-drift {
+      0%, 100% { --christmas-snow-drift: 0px; }
+      50% { --christmas-snow-drift: 24px; }
+    }
+    .christmas-theme #loginPage,
+    .christmas-theme .main-view,
+    .christmas-theme #videoHomeView,
+    .christmas-theme .wordle-overlay {
+      animation: christmas-snowfall 18s linear infinite, christmas-snow-drift 18s ease-in-out infinite;
+      background-position:
+        var(--christmas-snow-drift) var(--christmas-snow-y),
+        calc(37px - var(--christmas-snow-drift)) calc(19px + var(--christmas-snow-y) * 1.5),
+        center, center !important;
+    }
+    /* Preserve the existing login / app transition animations. */
+    .christmas-theme #loginPage.animate-out {
+      animation: fadeOutUp .6s cubic-bezier(.16, 1, .3, 1) forwards;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :root.christmas-theme {
+        --christmas-snow-far: none;
+        --christmas-snow-near: none;
+      }
+      .christmas-theme #loginPage:not(.animate-out),
+      .christmas-theme .main-view,
+      .christmas-theme #videoHomeView,
+      .christmas-theme .wordle-overlay {
+        animation: none;
+      }
+    }
     html.christmas-theme, .christmas-theme body {
       background: #15090e !important;
     }
     .christmas-theme #loginPage {
-      background: var(--christmas-snow),
+      background: var(--christmas-snow-far), var(--christmas-snow-near),
         radial-gradient(ellipse at 85% 8%, rgba(207, 38, 63, .24), transparent 42%),
         radial-gradient(ellipse at 20% 95%, rgba(167, 23, 48, .30), transparent 55%),
         #15090e;
-      background-size: 131px 137px, 173px 181px, 211px 193px, auto, auto, auto;
+      background-size: 320px 360px, 520px 540px, auto, auto;
     }
     .christmas-theme .login-box {
       background: linear-gradient(155deg, #481a27, #211017 75%);
@@ -101,10 +144,10 @@
 
     /* Audio library and player. Keep the existing sticky hero and controls. */
     .christmas-theme .main-view {
-      background: var(--christmas-snow),
+      background: var(--christmas-snow-far), var(--christmas-snow-near),
         radial-gradient(ellipse at 100% 0%, rgba(207, 38, 63, .12), transparent 42%),
         linear-gradient(165deg, rgba(62, 18, 31, .91), rgba(21, 9, 14, .96) 65%) !important;
-      background-size: 131px 137px, 173px 181px, 211px 193px, auto, auto !important;
+      background-size: 320px 360px, 520px 540px, auto, auto !important;
     }
     .christmas-theme .library-hero {
       background: radial-gradient(ellipse at 100% 0%, rgba(207, 38, 63, .20), transparent 55%),
@@ -185,6 +228,10 @@
       background: radial-gradient(ellipse at 85% 0%, rgba(207, 38, 63, .13), transparent 38%),
         linear-gradient(165deg, #421423, #15090e 62%);
     }
+    .christmas-theme #videoHomeView {
+      background-image: var(--christmas-snow-far), var(--christmas-snow-near);
+      background-size: 320px 360px, 520px 540px;
+    }
     .christmas-theme .video-topbar {
       background: var(--christmas-trim) left bottom / 100% 1px no-repeat;
     }
@@ -194,7 +241,9 @@
 
     /* Leave Wordle's correct/present/absent colors and key styles untouched. */
     .christmas-theme .wordle-overlay {
-      background: radial-gradient(ellipse at 50% 0%, rgba(207, 38, 63, .20), transparent 48%), #15090e;
+      background: var(--christmas-snow-far), var(--christmas-snow-near),
+        radial-gradient(ellipse at 50% 0%, rgba(207, 38, 63, .20), transparent 48%), #15090e;
+      background-size: 320px 360px, 520px 540px, auto;
     }
     .christmas-theme .wordle-topbar { border-bottom-color: var(--christmas-frost-line); }
   </style>
