@@ -8,11 +8,171 @@
   <link rel="stylesheet" href="styles.css?v=site-monitor-link-20260813-1">
   <link rel="stylesheet" href="video.css?v=youtube-channel-view-20260816-1">
   <link rel="stylesheet" href="wordle.css?v=wordle-final-20261116-1">
+
+  <!-- Christmas theme: cosmetic only, automatically active each December. -->
+  <script>
+    if (new Date().getMonth() === 11) {
+      document.documentElement.classList.add('christmas-theme');
+    }
+  </script>
+  <style id="christmas-theme">
+    .christmas-greeting { display: none; }
+
+    :root.christmas-theme {
+      --bg-base: #081310;
+      --bg-elevated: #12231e;
+      --bg-highlight: #20382e;
+      --accent: #f4cf85;
+      --accent-hover: #e4b45c;
+      --text-main: #f4f4ed;
+      --text-sub: #a9bdb3;
+      --christmas-gold-line: rgba(244, 207, 133, .30);
+      --christmas-red: #b94050;
+      --christmas-snow:
+        radial-gradient(circle at 17px 19px, rgba(245, 253, 255, .14) 1px, transparent 1.8px),
+        radial-gradient(circle at 59px 47px, rgba(245, 253, 255, .09) 1.2px, transparent 2px),
+        radial-gradient(circle at 101px 89px, rgba(245, 253, 255, .12) .8px, transparent 1.6px);
+      --christmas-trim: linear-gradient(90deg, transparent, #b94050 25%, #f4cf85 50%, #60a982 75%, transparent);
+    }
+
+    /* Quiet, static snow: no animation, overlay, canvas or event handlers. */
+    html.christmas-theme, .christmas-theme body {
+      background: #081310 !important;
+    }
+    .christmas-theme #loginPage {
+      background: var(--christmas-snow),
+        radial-gradient(ellipse at 85% 8%, rgba(185, 64, 80, .24), transparent 42%),
+        radial-gradient(ellipse at 20% 95%, rgba(59, 125, 91, .30), transparent 55%),
+        #081310;
+      background-size: 131px 137px, 173px 181px, 211px 193px, auto, auto, auto;
+    }
+    .christmas-theme .login-box {
+      background: linear-gradient(155deg, #193229, #101f1b 75%);
+      border-color: var(--christmas-gold-line);
+      box-shadow: 0 12px 44px rgba(0, 0, 0, .40), 0 0 25px rgba(244, 207, 133, .09);
+    }
+    .christmas-theme .login-box h2 { margin-bottom: .65rem; }
+    .christmas-theme .christmas-greeting {
+      display: block;
+      margin: 0 0 1.1rem;
+      color: var(--accent);
+      font-size: .75rem;
+      font-weight: 600;
+      letter-spacing: .08em;
+    }
+    .christmas-theme .christmas-greeting i { margin: 0 .35em; }
+    .christmas-theme #loginBtn:not(.btn-success):not(.btn-error):hover {
+      box-shadow: 0 0 15px rgba(244, 207, 133, .35);
+    }
+    .christmas-theme .login-box input:focus {
+      background: rgba(244, 207, 133, .06);
+    }
+
+    /* Tiny, stationary string lights along the rail; no extra layout space. */
+    .christmas-theme #mainPage .sidebar {
+      background:
+        radial-gradient(circle at 12px 7px, #f4cf85 2px, rgba(244, 207, 133, .23) 3px, transparent 6px) 0 0 / 66px 14px repeat-x,
+        radial-gradient(circle at 34px 9px, #d76a74 2px, rgba(215, 106, 116, .22) 3px, transparent 6px) 0 0 / 66px 14px repeat-x,
+        radial-gradient(circle at 56px 7px, #79c59a 2px, rgba(121, 197, 154, .20) 3px, transparent 6px) 0 0 / 66px 14px repeat-x,
+        linear-gradient(180deg, #12251e, #0b1713 65%) !important;
+      border-right-color: var(--christmas-gold-line);
+    }
+    .christmas-theme .library-section {
+      background: #0d1c17;
+    }
+    .christmas-theme .user-welcome,
+    .christmas-theme .sidebar-monitor-link {
+      background: rgba(244, 207, 133, .055);
+      border-color: var(--christmas-gold-line);
+    }
+    .christmas-theme .session-panel {
+      background: linear-gradient(145deg, #203a2e, #111e19);
+      border-color: var(--christmas-gold-line);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, .32);
+    }
+    .christmas-theme #mainPage.video-mode .nav-item.media-mode-nav.active,
+    .christmas-theme .playlist-item.active {
+      background: rgba(244, 207, 133, .09);
+      border-color: var(--christmas-gold-line);
+    }
+    .christmas-theme #mainPage.video-mode .nav-item.media-mode-nav.active i {
+      text-shadow: 0 0 12px rgba(244, 207, 133, .35);
+    }
+
+    /* Audio library and player. Keep the existing sticky hero and controls. */
+    .christmas-theme .main-view {
+      background: var(--christmas-snow),
+        radial-gradient(ellipse at 100% 0%, rgba(185, 64, 80, .12), transparent 42%),
+        linear-gradient(165deg, rgba(18, 42, 32, .91), rgba(8, 19, 16, .96) 65%) !important;
+      background-size: 131px 137px, 173px 181px, 211px 193px, auto, auto !important;
+    }
+    .christmas-theme .library-hero {
+      background: radial-gradient(ellipse at 100% 0%, rgba(185, 64, 80, .20), transparent 55%),
+        linear-gradient(135deg, #203d30, #14241e 60%, #231c20);
+      border-color: var(--christmas-gold-line);
+    }
+    .christmas-theme .library-hero::after,
+    .christmas-theme .player::before {
+      background: var(--christmas-trim);
+      box-shadow: 0 0 8px rgba(244, 207, 133, .27);
+      pointer-events: none;
+    }
+    .christmas-theme .library-hero .view-header { color: var(--text-main); }
+    .christmas-theme .hero-primary-btn {
+      border-color: var(--accent);
+      box-shadow: 0 0 15px rgba(244, 207, 133, .14);
+    }
+    .christmas-theme .hero-primary-btn:hover,
+    .christmas-theme .hero-secondary-btn:hover,
+    .christmas-theme .library-hero .btn-edit-playlist:hover {
+      border-color: var(--accent);
+      box-shadow: 0 0 12px rgba(244, 207, 133, .15);
+    }
+    .christmas-theme .hero-cover-mosaic,
+    .christmas-theme #npCover {
+      border-color: var(--christmas-gold-line);
+    }
+    .christmas-theme .track.active {
+      background-color: rgba(244, 207, 133, .10) !important;
+    }
+    .christmas-theme .track.active .track-cover-thumb {
+      box-shadow: 0 0 12px rgba(244, 207, 133, .25);
+    }
+    .christmas-theme .player {
+      background: linear-gradient(100deg, #14251e, #102019 65%, #281c20);
+      border-top-color: var(--christmas-gold-line);
+      box-shadow: 0 -8px 24px rgba(0, 0, 0, .30);
+    }
+
+    /* Video chrome only; never decorate the video stage or subtitles. */
+    .christmas-theme .video-main-view {
+      --video-panel: rgba(17, 34, 27, .94);
+      --video-panel-strong: rgba(9, 23, 17, .98);
+      --video-line: rgba(244, 207, 133, .15);
+      --video-line-strong: rgba(244, 207, 133, .35);
+      --video-muted: #a9bdb3;
+      background: radial-gradient(ellipse at 85% 0%, rgba(185, 64, 80, .13), transparent 38%),
+        linear-gradient(165deg, #14291f, #080f0c 62%);
+    }
+    .christmas-theme .video-topbar {
+      background: var(--christmas-trim) left bottom / 100% 1px no-repeat;
+    }
+    .christmas-theme .video-page {
+      scrollbar-color: rgba(244, 207, 133, .26) transparent;
+    }
+
+    /* Leave Wordle's correct/present/absent colors and key styles untouched. */
+    .christmas-theme .wordle-overlay {
+      background: radial-gradient(ellipse at 50% 0%, rgba(70, 137, 100, .20), transparent 48%), #081310;
+    }
+    .christmas-theme .wordle-topbar { border-bottom-color: var(--christmas-gold-line); }
+  </style>
 </head>
 <body>
 <div id="loginPage">
   <div class="login-box">
     <h2><i class="fas fa-wave-square"></i> W41IT</h2>
+    <p class="christmas-greeting"><i class="fas fa-snowflake" aria-hidden="true"></i>Merry Christmas<i class="fas fa-snowflake" aria-hidden="true"></i></p>
     <input id="username" placeholder="Username" autocomplete="off">
     <input id="password" type="password" placeholder="Password" onkeypress="handleKeyPress(event)">
     <button id="loginBtn" onclick="login()">Enter System</button>
