@@ -144,7 +144,10 @@
 
     /* Audio library and player. Keep the existing sticky hero and controls. */
     .christmas-theme .main-view {
-      background: var(--christmas-snow-far), var(--christmas-snow-near),
+      /* Override the legacy !important background without resetting the
+         animated background-position declared above. */
+      background-color: #15090e !important;
+      background-image: var(--christmas-snow-far), var(--christmas-snow-near),
         radial-gradient(ellipse at 100% 0%, rgba(207, 38, 63, .12), transparent 42%),
         linear-gradient(165deg, rgba(62, 18, 31, .91), rgba(21, 9, 14, .96) 65%) !important;
       background-size: 320px 360px, 520px 540px, auto, auto !important;
