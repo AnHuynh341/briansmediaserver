@@ -3726,6 +3726,8 @@ html, body {
 
   /* Symmetric outer columns keep the middle stack on the true viewport center. */
   .player {
+    --compact-player-cover-size: calc(var(--player-height) - 18px);
+    --desktop-femme-size: calc(var(--compact-player-cover-size) * .75);
     grid-template-columns:
       minmax(300px, 1fr)
       minmax(390px, 44%)
@@ -3741,11 +3743,11 @@ html, body {
   /* Keep artwork proportional to every lowered desktop player tier. */
   .player #npCover,
   .player .album-art {
-    width: calc(var(--player-height) - 18px) !important;
-    height: calc(var(--player-height) - 18px) !important;
-    max-width: calc(var(--player-height) - 18px) !important;
-    max-height: calc(var(--player-height) - 18px) !important;
-    flex-basis: calc(var(--player-height) - 18px);
+    width: var(--compact-player-cover-size) !important;
+    height: var(--compact-player-cover-size) !important;
+    max-width: var(--compact-player-cover-size) !important;
+    max-height: var(--compact-player-cover-size) !important;
+    flex-basis: var(--compact-player-cover-size);
   }
 
   .player-controls .buttons {
@@ -4246,10 +4248,10 @@ html, body {
 }
 
 #audioPlayer > .femme-lane {
-  --femme-size: clamp(64px, 10vw, 112px);
+  --dancer-size: var(--desktop-femme-size, clamp(64px, 10vw, 112px));
   position: absolute;
   inset: auto 0 100%;
-  height: var(--femme-size);
+  height: var(--dancer-size);
   overflow: hidden;
   pointer-events: none;
   user-select: none;
@@ -4260,22 +4262,22 @@ html, body {
 }
 
 .femme-slide {
-  width: calc(100% - var(--femme-size));
+  width: 100%;
   height: 100%;
   animation: femme-cross 12s linear infinite var(--femme-direction, normal);
 }
 
 #femmeDancer {
   display: block;
-  width: var(--femme-size);
+  width: var(--dancer-size);
   height: 100%;
   object-fit: contain;
   object-position: center bottom;
 }
 
 @keyframes femme-cross {
-  from { transform: translateX(0); }
-  to { transform: translateX(100%); }
+  from { transform: translateX(calc(0px - var(--dancer-size) - 2px)); }
+  to { transform: translateX(calc(100% + 2px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
