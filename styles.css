@@ -3727,7 +3727,7 @@ html, body {
   /* Symmetric outer columns keep the middle stack on the true viewport center. */
   .player {
     --compact-player-cover-size: calc(var(--player-height) - 18px);
-    --desktop-femme-size: calc(var(--compact-player-cover-size) * .75);
+    --desktop-femme-size: calc(var(--compact-player-cover-size) * 1.5);
     grid-template-columns:
       minmax(300px, 1fr)
       minmax(390px, 44%)
@@ -4248,7 +4248,7 @@ html, body {
 }
 
 #audioPlayer > .femme-lane {
-  --dancer-size: var(--desktop-femme-size, clamp(64px, 10vw, 112px));
+  --dancer-size: var(--desktop-femme-size, clamp(128px, 20vw, 224px));
   position: absolute;
   inset: auto 0 100%;
   height: var(--dancer-size);
