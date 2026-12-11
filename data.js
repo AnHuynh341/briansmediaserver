@@ -109,12 +109,9 @@ async function throttleCoverLookup() {
 }
 
 function cleanCoverSearchText(value) {
-    return getDisplayTrackName(value, '')
-        .replace(/\.[a-z0-9]{2,5}$/i, '')
-        .replace(/\b(?:official\s+)?(?:music\s+)?video\b/gi, ' ')
-        .replace(/\b(?:official\s+)?audio\b/gi, ' ')
-        .replace(/\blyrics?\b/gi, ' ')
-        .replace(/\s+/g, ' ')
+    return getDisplayTrackName(value, '').normalize('NFKC')
+        .replace(/\s*[[(【](?:official (?:music video|video|audio)|lyrics? video|MV|PV)[\])】]/gi, '')
+        .replace(/\s+(?:official (?:music video|video|audio)|lyrics? video|MV|PV)$/i, '')
         .trim();
 }
 
@@ -148,37 +145,6 @@ function normalizeComparableText(value) {
         .trim();
 }
 
-function compactComparableText(value) {
-    return normalizeComparableText(value).replace(/\s+/g, '');
-}
-
-function characterBigramSimilarity(leftValue, rightValue) {
-    const left = compactComparableText(leftValue);
-    const right = compactComparableText(rightValue);
-
-    if (!left || !right) return 0;
-    if (left === right) return 1;
-    if (left.length < 2 || right.length < 2) return 0;
-
-    const leftPairs = new Map();
-    for (let index = 0; index < left.length - 1; index++) {
-        const pair = left.slice(index, index + 2);
-        leftPairs.set(pair, (leftPairs.get(pair) || 0) + 1);
-    }
-
-    let overlap = 0;
-    for (let index = 0; index < right.length - 1; index++) {
-        const pair = right.slice(index, index + 2);
-        const remaining = leftPairs.get(pair) || 0;
-        if (remaining > 0) {
-            overlap++;
-            leftPairs.set(pair, remaining - 1);
-        }
-    }
-
-    return (2 * overlap) / ((left.length - 1) + (right.length - 1));
-}
-
 function upgradeArtworkUrl(url, size = 600) {
     const normalized = normalizeCoverUrl(url);
     if (!normalized) return '';
@@ -187,78 +153,6 @@ function upgradeArtworkUrl(url, size = 600) {
         /\/\d+x\d+[^/]*\.(jpg|jpeg|png)(?:\?.*)?$/i,
         `/${size}x${size}bb.$1`
     );
-}
-
-function scoreCoverResult(result, trackName, artistName) {
-    const wantedTrack = normalizeComparableText(trackName);
-    const wantedArtist = normalizeComparableText(artistName);
-    const resultTrack = normalizeComparableText(result.trackName);
-    const resultArtist = normalizeComparableText(result.artistName);
-
-    const compactWantedTrack = compactComparableText(trackName);
-    const compactWantedArtist = compactComparableText(artistName);
-    const compactResultTrack = compactComparableText(result.trackName);
-    const compactResultArtist = compactComparableText(result.artistName);
-
-    let score = 0;
-
-    if (wantedTrack && resultTrack === wantedTrack) {
-        score += 140;
-    } else if (compactWantedTrack && compactResultTrack === compactWantedTrack) {
-        score += 132;
-    } else if (
-        compactWantedTrack.length >= 2 &&
-        compactResultTrack.length >= 2 &&
-        (compactResultTrack.includes(compactWantedTrack) || compactWantedTrack.includes(compactResultTrack))
-    ) {
-        score += 72;
-    } else {
-        const titleSimilarity = characterBigramSimilarity(trackName, result.trackName);
-        if (titleSimilarity >= 0.45) score += Math.round(titleSimilarity * 65);
-    }
-
-    if (wantedArtist && resultArtist === wantedArtist) {
-        score += 120;
-    } else if (compactWantedArtist && compactResultArtist === compactWantedArtist) {
-        score += 112;
-    } else if (
-        compactWantedArtist.length >= 2 &&
-        compactResultArtist.length >= 2 &&
-        (compactResultArtist.includes(compactWantedArtist) || compactWantedArtist.includes(compactResultArtist))
-    ) {
-        score += 62;
-    } else {
-        const artistSimilarity = characterBigramSimilarity(artistName, result.artistName);
-        if (artistSimilarity >= 0.45) score += Math.round(artistSimilarity * 55);
-    }
-
-    if (result.kind === 'song' || result.wrapperType === 'track') score += 10;
-    if (result.artworkUrl100) score += 10;
-
-    return score;
-}
-
-function imageUrlLoads(url, timeoutMs = 7000) {
-    return new Promise(resolve => {
-        if (!url) return resolve(false);
-
-        const image = new Image();
-        let settled = false;
-
-        const finish = result => {
-            if (settled) return;
-            settled = true;
-            clearTimeout(timer);
-            image.onload = null;
-            image.onerror = null;
-            resolve(result);
-        };
-
-        const timer = setTimeout(() => finish(false), timeoutMs);
-        image.onload = () => finish(true);
-        image.onerror = () => finish(false);
-        image.src = url;
-    });
 }
 
 async function requestItunesSearch(searchText, country = 'US') {
@@ -851,6 +745,7 @@ async function triggerUpload() {
     const genre = document.getElementById('uploadGenre').value || "J-POP";
     const customTrackName = document.getElementById('uploadTrackName').value.trim();
 
+    const source = document.getElementById('uploadCoverSource').value.trim();
     const status = document.getElementById('uploadStatus');
 
     if (files.length === 0) {
@@ -860,7 +755,12 @@ async function triggerUpload() {
     }
 
     try {
+        if (source && (files.length !== 1 || !youtubeSourceId(source))) {
+            throw new Error('Enter a YouTube video link or ID for a single audio file.');
+        }
         let successCount = 0;
+        let missingCovers = 0;
+        let coverMessage = '';
 
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
@@ -869,9 +769,6 @@ async function triggerUpload() {
                 : file.name;
             const trackName = getDisplayTrackName(requestedTrackName, `Track ${i + 1}`);
 
-            if (status) status.innerText = `REQUESTING CLEARANCE [${i + 1}/${files.length}]...`;
-
-            const workerUrl = 'https://main.meochon341.workers.dev';
             const cleanMimeType = file.type || (
                 file.name.toLowerCase().endsWith('.flac')
                     ? "audio/flac"
@@ -881,33 +778,18 @@ async function triggerUpload() {
             const fileExtension = file.name.split('.').pop().toLowerCase();
             const safeStorageName = `track-${Date.now()}-${i}.${fileExtension}`;
 
-            const clearanceResponse = await fetch(workerUrl, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    fileName: safeStorageName,
-                    contentType: cleanMimeType
-                })
-            });
-
-            if (!clearanceResponse.ok) throw new Error("Worker rejected request");
-
-            const { uploadUrl, publicFileUrl } = await clearanceResponse.json();
-
             if (status) status.innerText = `UPLOADING ${trackName}...`;
+            const publicFileUrl = await uploadMusicObject(safeStorageName, cleanMimeType, file);
 
-            const uploadResponse = await fetch(uploadUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': cleanMimeType },
-                body: file
-            });
-
-            if (!uploadResponse.ok) {
-                throw new Error(`R2 Upload Failed: ${uploadResponse.status}`);
+            if (status) status.innerText = 'Finding and saving cover art…';
+            let fetchedCover = '';
+            try {
+                fetchedCover = await fetchCoverArt(trackName, artistName, youtubeSourceId(source) || filenameVideoId(file.name));
+            } catch (error) {
+                console.warn('Cover lookup or storage failed:', error.message);
+                coverMessage = error.message;
             }
-
-            if (status) status.innerText = `MATCHING COVER ART...`;
-            const fetchedCover = await fetchCoverArt(trackName, artistName);
+            if (!fetchedCover) missingCovers++;
 
             if (status) status.innerText = `SAVING METADATA...`;
 
@@ -930,8 +812,19 @@ async function triggerUpload() {
         if (status) {
             status.innerText = `✅ SUCCESS! ${successCount} track(s) added.`;
             status.style.color = "var(--success)";
+            if (missingCovers) {
+                status.innerText += ` ${missingCovers} without saved artwork. ${coverMessage || 'No confident match.'} Use the track’s cover button to retry.`;
+            }
         }
 
+        if (missingCovers) {
+            await fetchTracks();
+            if (fileInput) fileInput.value = '';
+            for (const field of ['uploadCoverSource', 'uploadTrackName']) document.getElementById(field).value = '';
+            document.getElementById('fileNameDisplay').innerText = '';
+            if (btn) btn.disabled = false;
+            return;
+        }
         setTimeout(() => {
             closeUploadModal();
             fetchTracks();
@@ -951,101 +844,14 @@ async function triggerUpload() {
 
 
 // =========================================================================
-// 5. COVER ART
-// =========================================================================
-async function fetchCoverArt(trackName, artistName) {
-    const cleanedTrack = cleanCoverSearchText(trackName);
-    const cleanedArtist = cleanCoverSearchText(artistName);
-    const japaneseMetadata = containsJapaneseText(`${cleanedTrack} ${cleanedArtist}`);
-
-    // Japanese metadata gets the Japanese storefront first. The US storefront
-    // remains a fallback because some international releases are indexed there
-    // more cleanly, while non-Japanese uploads retain the previous US-first order.
-    const countryOrder = japaneseMetadata ? ['JP', 'US'] : ['US', 'JP'];
-
-    const rawSearchAttempts = [
-        `${cleanedTrack} ${cleanedArtist}`.trim(),
-        `${cleanedArtist} ${cleanedTrack}`.trim(),
-        `${trackName || ''} ${artistName || ''}`.trim(),
-        cleanedTrack,
-        getDisplayTrackName(trackName, '')
-    ];
-
-    const searchAttempts = rawSearchAttempts.filter((value, index, array) => {
-        if (!value) return false;
-        const normalized = normalizeComparableText(value);
-        return array.findIndex(candidate => normalizeComparableText(candidate) === normalized) === index;
-    });
-
-    for (const country of countryOrder) {
-        for (const searchText of searchAttempts) {
-            for (let attempt = 1; attempt <= 2; attempt++) {
-                try {
-                    const data = await requestItunesSearch(searchText, country);
-                    const results = Array.isArray(data.results) ? data.results : [];
-
-                    const rankedResults = results
-                        .filter(result => result && result.artworkUrl100)
-                        .map((result, originalIndex) => ({
-                            result,
-                            originalIndex,
-                            score: scoreCoverResult(result, cleanedTrack, cleanedArtist)
-                        }))
-                        .sort((left, right) =>
-                            right.score - left.score || left.originalIndex - right.originalIndex
-                        );
-
-                    // A wider candidate pool is useful for Japanese catalog results,
-                    // where alternate releases and romanized entries may appear first.
-                    for (const candidate of rankedResults.slice(0, 12)) {
-                        const originalUrl = normalizeCoverUrl(candidate.result.artworkUrl100);
-                        const candidateUrls = [
-                            upgradeArtworkUrl(originalUrl, 600),
-                            upgradeArtworkUrl(originalUrl, 300),
-                            originalUrl
-                        ].filter((url, index, array) => url && array.indexOf(url) === index);
-
-                        for (const candidateUrl of candidateUrls) {
-                            if (await imageUrlLoads(candidateUrl)) {
-                                return candidateUrl;
-                            }
-                        }
-                    }
-
-                    // The request succeeded but none of its artwork URLs loaded.
-                    // Continue with the next query/storefront instead of giving up.
-                    break;
-                } catch (error) {
-                    const isLastAttempt = attempt === 2;
-
-                    console.warn(
-                        `Cover lookup attempt ${attempt} failed for "${searchText}" (${country}):`,
-                        error
-                    );
-
-                    if (!isLastAttempt) {
-                        await wait(2500 * attempt);
-                    }
-                }
-            }
-        }
-    }
-
-    console.warn('No valid cover found for:', trackName, artistName);
-    return '';
-}
-
-
-// =========================================================================
 // 6. EXISTING COVER REFRESH
 // =========================================================================
 function trackNeedsCoverRefresh(track) {
-    if (!track) return false;
-
-    const storedCover = String(track.coverUrl || '').trim();
-    return !normalizeCoverUrl(storedCover)
-        || storedCover === 'local-placeholder'
-        || storedCover.startsWith('data:image/');
+    try {
+        return !/cover-[a-f0-9]{64}\.(?:jpg|png|webp)$/i.test(new URL(track.coverUrl).pathname);
+    } catch {
+        return true;
+    }
 }
 
 function updateTrackCoverInMemory(trackId, coverUrl) {
@@ -1086,7 +892,16 @@ async function refetchTrackCover(trackId, buttonElement = null) {
     }
 
     try {
-        const fetchedCover = await fetchCoverArt(track.name, track.artist);
+        const help = 'Paste the YouTube video link, or leave it blank to search by title and artist.';
+        const selection = typeof openAdminEditor === 'function'
+            ? await openAdminEditor({ title: 'Refresh cover art', subtitle: help, submitLabel: 'Find and save cover',
+                fields: [{ name: 'source', label: 'YouTube source (optional)', placeholder: 'https://youtu.be/…' }] })
+            : { source: prompt(help, '') };
+        if (selection?.source == null) return false;
+        const source = selection.source.trim();
+        const videoId = youtubeSourceId(source);
+        if (source && !videoId) throw new Error('Enter a valid YouTube video link or ID.');
+        const fetchedCover = await fetchCoverArt(track.name, track.artist, videoId, track.coverUrl);
         if (!fetchedCover) {
             if (buttonElement) buttonElement.title = 'No matching cover found';
             alert(`No usable cover was found for "${getDisplayTrackName(track.name)}" by ${track.artist}.`);
@@ -1101,6 +916,7 @@ async function refetchTrackCover(trackId, buttonElement = null) {
         );
 
         updateTrackCoverInMemory(track.id, fetchedCover);
+        if (typeof renderTrackList === 'function') renderTrackList();
         refreshedSuccessfully = true;
 
         if (buttonElement) {
@@ -1143,7 +959,7 @@ async function refreshMissingCovers() {
 
     if (candidates.length === 0) {
         if (status) {
-            status.innerText = 'All existing tracks already have stored cover URLs.';
+            status.innerText = 'All loaded tracks already have saved cover images.';
             status.style.color = 'var(--success)';
         }
         return;
@@ -1154,6 +970,8 @@ async function refreshMissingCovers() {
 
     let refreshedCount = 0;
     let missingCount = 0;
+    let failedCount = 0;
+    let lastError = '';
 
     try {
         for (let index = 0; index < candidates.length; index++) {
@@ -1182,7 +1000,8 @@ async function refreshMissingCovers() {
                 updateTrackCoverInMemory(track.id, fetchedCover);
                 refreshedCount++;
             } catch (trackError) {
-                missingCount++;
+                failedCount++;
+                lastError = trackError.message;
                 console.warn(`Could not refresh cover for ${track.name}:`, trackError);
             }
         }
@@ -1191,7 +1010,8 @@ async function refreshMissingCovers() {
 
         if (status) {
             status.style.color = refreshedCount > 0 ? 'var(--success)' : 'var(--error)';
-            status.innerText = `Cover refresh complete: ${refreshedCount} updated, ${missingCount} still missing.`;
+            status.innerText = `Cover refresh complete: ${refreshedCount} updated, ${missingCount} without a match.`;
+            if (failedCount) status.innerText += ` ${failedCount} failed. ${lastError}`;
         }
     } finally {
         bulkCoverRefreshRunning = false;
