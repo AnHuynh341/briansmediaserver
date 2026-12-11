@@ -4264,7 +4264,7 @@ html, body {
 .femme-slide {
   width: 100%;
   height: 100%;
-  animation: femme-cross 12s linear infinite var(--femme-direction, normal);
+  animation: femme-cross 16s linear infinite var(--femme-direction, normal);
 }
 
 #femmeDancer {
