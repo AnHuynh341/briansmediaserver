@@ -464,7 +464,36 @@ function updatePlaybackModeButtons() {
     updateSessionInfo();
 }
 
+// Appwrite ID of the uploaded DEMON'S SHOT by DEMONDICE.
+const DEMONS_SHOT_TRACK_ID = '6b1a1b280007130568c8';
+const femmeGifs = Array.from({ length: 11 }, (_, i) =>
+    `assets/demons-shot/femme-${String(i + 1).padStart(2, '0')}.gif`
+);
+const femmeDancer = document.getElementById('femmeDancer');
+const themeContainer = document.getElementById('mainPage');
+let isDemonsShotSource = false;
+let lastFemmeGif = null;
+
+function showDemonsShotTheme() {
+    if (!isDemonsShotSource || audio.paused || audio.ended || audio.currentSrc !== audio.src) return;
+
+    // Keep the same dancer and direction across pauses and seeks.
+    if (!femmeDancer.hasAttribute('src')) {
+        const choices = femmeGifs.filter(gif => gif !== lastFemmeGif);
+        lastFemmeGif = choices[Math.floor(Math.random() * choices.length)];
+        femmeDancer.src = lastFemmeGif;
+        themeContainer.style.setProperty('--femme-direction', Math.random() < 0.5 ? 'normal' : 'reverse');
+    }
+    themeContainer.classList.add('demons-shot');
+}
+
+function clearDemonsShotPlaythrough() {
+    themeContainer.classList.remove('demons-shot');
+    femmeDancer.removeAttribute('src');
+}
+
 function markPlaybackStopped() {
+    themeContainer.classList.remove('demons-shot');
     if (playIcon) playIcon.className = 'fas fa-play';
     document.querySelector('.player')?.classList.remove('is-playing');
     commitSessionListeningTime();
@@ -486,6 +515,8 @@ async function loadTrack(i, autoplay = false, navigationSource = 'direct') {
     // Commit the previous track immediately. Replacing `src` below tells the
     // browser to abandon any pending network request for that old source.
     markPlaybackStopped();
+    clearDemonsShotPlaythrough();
+    isDemonsShotSource = track.id === DEMONS_SHOT_TRACK_ID;
     currentTrackIndex = i;
     resetSessionPlaythrough(track.id);
 
@@ -778,7 +809,13 @@ function syncVolumeReadout() {
     volumebar.setAttribute('aria-valuetext', `${percentage} percent`);
 }
 
+audio.addEventListener('playing', showDemonsShotTheme);
+audio.addEventListener('error', () => {
+    if (audio.error) clearDemonsShotPlaythrough();
+});
+
 audio.addEventListener('ended', async () => {
+    clearDemonsShotPlaythrough();
     commitSessionListeningTime();
     const advanced = await nextTrack(true);
     if (!advanced) markPlaybackStopped();

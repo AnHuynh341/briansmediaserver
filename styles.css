@@ -4229,3 +4229,57 @@ html, body {
   opacity: 1;
 }
 
+
+/* DEMON'S SHOT artwork follows the audio library into its Wordle overlay. */
+#mainPage.demons-shot :is(#audioMainView, #wordleOverlay) {
+  background: linear-gradient(rgba(8, 6, 19, .42), rgba(8, 6, 19, .64)),
+    url("assets/demons-shot/background.jpg") center / cover no-repeat !important;
+  animation: none;
+}
+
+.femme-lane {
+  display: none;
+}
+
+#mainPage.demons-shot #audioPlayer {
+  overflow: visible;
+}
+
+#audioPlayer > .femme-lane {
+  --femme-size: clamp(64px, 10vw, 112px);
+  position: absolute;
+  inset: auto 0 100%;
+  height: var(--femme-size);
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.demons-shot .femme-lane {
+  display: block;
+}
+
+.femme-slide {
+  width: calc(100% - var(--femme-size));
+  height: 100%;
+  animation: femme-cross 12s linear infinite var(--femme-direction, normal);
+}
+
+#femmeDancer {
+  display: block;
+  width: var(--femme-size);
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+}
+
+@keyframes femme-cross {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demons-shot .femme-lane {
+    display: none;
+  }
+}
