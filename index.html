@@ -687,6 +687,8 @@
     <input type="text" id="uploadTrackName" placeholder="E.g., Night Dancer" autocomplete="off">
     <label>Artist Name</label>
     <input type="text" id="uploadArtistName" placeholder="E.g., imase" autocomplete="off">
+    <label for="uploadCoverSource">YouTube source for cover art (optional)</label>
+    <input type="text" id="uploadCoverSource" placeholder="Paste the original video link" autocomplete="off">
     <label>Genre</label>
     <select id="uploadGenre">
         <option value="J-POP">J-POP</option>
@@ -723,12 +725,14 @@
     <div class="admin-cover-tools">
       <div>
         <strong>Existing Cover Art</strong>
-        <span>Retry tracks currently using the local placeholder. Searches run one at a time to respect Apple’s rate limit.</span>
+        <span>Find and save artwork for tracks with missing or externally linked covers. Unmatched tracks keep their current artwork.</span>
       </div>
       <button id="refreshMissingCoversBtn" type="button" onclick="refreshMissingCovers()">
-        <i class="fas fa-images"></i> Refresh Missing Covers
+        <i class="fas fa-images"></i> Find and Save Covers
       </button>
     </div>
+    <label for="youtubeCoverApiKey">YouTube Data API v3 key for wider search (optional)</label>
+    <input type="password" id="youtubeCoverApiKey" autocomplete="off" spellcheck="false" placeholder="Saved in this browser">
     <div id="adminCoverRefreshStatus" class="admin-cover-refresh-status" aria-live="polite"></div>
 
     <div class="modal-actions">
@@ -742,10 +746,11 @@
 <!-- Scripts -->
 <script src="https://cdn.jsdelivr.net/npm/appwrite@14.0.1"></script>
 <script src="config.js?v=control-rebalance-20260805-1"></script>
-<script src="data.js?v=whats-new-clean-20260809-1"></script>
+<script src="data.js?v=music-covers-20261211"></script>
+<script src="music-covers.js?v=music-covers-20261211"></script>
 <script src="player.js?v=video-episode-controls-20260815-1"></script>
 <script src="auth.js?v=no-temp-upload-20260804-1"></script>
-<script src="ui.js?v=whats-new-queue-20260809-1"></script>
+<script src="ui.js?v=music-covers-20261211"></script>
 <script src="video.js?v=youtube-channel-view-20260816-1"></script>
 <script src="mobile.js"></script>
 <script src="wordle-words.js?v=wordle-final-20261116-1"></script>

@@ -704,6 +704,8 @@ function openUploadModal() {
     const trackInput = document.getElementById('uploadTrackName');
     if (trackInput) trackInput.value = '';
 
+    document.getElementById('uploadCoverSource').value = '';
+
     const artistInput = document.getElementById('uploadArtistName');
     if (artistInput) artistInput.value = '';
 
@@ -807,6 +809,13 @@ function openAdminModal() {
 
     const modal = document.getElementById('adminModal');
     if (modal) modal.classList.remove('hidden');
+    const keyField = document.getElementById('youtubeCoverApiKey');
+    keyField.value = localStorage.getItem('youtubeCoverApiKey') || '';
+    keyField.onchange = () => {
+        const key = keyField.value.trim();
+        if (key) localStorage.setItem('youtubeCoverApiKey', key);
+        else localStorage.removeItem('youtubeCoverApiKey');
+    };
 }
 
 function closeAdminModal() {
