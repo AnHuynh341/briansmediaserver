@@ -131,7 +131,7 @@
     };
     setInterval(()=>{
         const modal=document.getElementById('adminModal');
-        if(!allowed()){section.hidden=true;section.style.display='none';$('vqList').replaceChildren();if(lastAuth){reset();lastAuth='';}return;}
+        if(!allowed()){section.hidden=true;section.style.display='none';$('vqList').replaceChildren();if(lastAuth){reset();lastAuth='';knownPublished=null;}return;}
         section.hidden=false;section.style.display='grid';lastAuth='admin';
         if(!modal.classList.contains('hidden') && !document.hidden) refresh();
     },10000);

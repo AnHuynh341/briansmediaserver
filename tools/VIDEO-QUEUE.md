@@ -81,7 +81,7 @@ The HDD must be mounted before the worker starts; it refuses to use an unmounted
 
 ## Use
 
-Deploy the updated static site as usual. Sign in as verified administrator, open Admin Terminal > Download Manager, enter your HTTPS queue API URL, and approve that trusted server once per browser. Pick an existing channel or enter a new channel ID/name; enter title, video ID, YouTube URL and subtitle languages. Submit as many jobs as desired. Queued jobs can be edited or cancelled; failed jobs retried. The worker comes online automatically when Fedora is awake. A published item appears when the live catalog next refreshes. Existing upload scripts and Cloudflare analytics are unchanged.
+Deploy the updated static site as usual. Sign in as verified administrator, open Admin Terminal > Download Manager. The configured HTTPS queue endpoint is fixed to queue.anhuynh341.online. Pick an existing channel or enter a new channel name; enter the YouTube URL and subtitle languages. Keep the original-title option or enter a custom title. IDs are generated automatically. Submit as many jobs as desired. Queued jobs can be edited or cancelled; failed jobs retried. The worker comes online automatically when Fedora is awake. A published item appears automatically on the next live catalog refresh (about ten seconds while the video view is visible). Existing upload scripts and Cloudflare analytics are unchanged.
 
 ## Limits and smoke test
 

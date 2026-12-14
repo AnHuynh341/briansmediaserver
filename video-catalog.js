@@ -9,6 +9,8 @@ const VIDEO_CATALOG_ROW_ID = 'current';
 
 let videoCatalogLoadedFromAppwrite = false;
 let liveVideoCatalog = null;
+let lastAppliedCatalogPayload = null;
+let catalogWriteInFlight = false;
 
 
 const VIDEO_R2_DELETE_ALLOWED_EXTENSIONS = new Set([
@@ -146,6 +148,7 @@ function applyLiveVideoCatalog(raw) {
     VIDEO_SERIES.splice(0, VIDEO_SERIES.length, ...normalized.VIDEO_SERIES);
     YOUTUBE_CHANNELS.splice(0, YOUTUBE_CHANNELS.length, ...normalized.YOUTUBE_CHANNELS);
     liveVideoCatalog = raw;
+    lastAppliedCatalogPayload = JSON.stringify(raw);
     videoCatalogLoadedFromAppwrite = true;
 
     const active = typeof getVideoSeries === 'function'
@@ -181,7 +184,7 @@ async function loadVideoCatalogFromAppwrite({ quiet = false } = {}) {
             throw new Error('Catalog payload is missing VIDEO_SERIES/YOUTUBE_CHANNELS arrays.');
         }
 
-        if (!liveVideoCatalog || JSON.stringify(liveVideoCatalog) !== JSON.stringify(parsed)) applyLiveVideoCatalog(parsed);
+        if (!liveVideoCatalog || lastAppliedCatalogPayload !== JSON.stringify(parsed)) applyLiveVideoCatalog(parsed);
         else videoCatalogLoadedFromAppwrite = true;
         if (!quiet) {
             setVideoCatalogAdminStatus(
@@ -305,13 +308,18 @@ async function saveLiveVideoCatalog(message = 'Saving catalog…') {
     if (!videoTablesDB) throw new Error('Appwrite TablesDB client is not ready.');
 
     setVideoCatalogAdminStatus(message, false);
+    const payload = JSON.stringify(liveVideoCatalog);
+    catalogWriteInFlight = true;
+    try {
+    if (catalogRefreshInFlight) await catalogRefreshInFlight;
     await videoTablesDB.updateRow({
         databaseId: DATABASE_ID,
         tableId: VIDEO_CATALOG_TABLE_ID,
         rowId: VIDEO_CATALOG_ROW_ID,
-        data: { payload: JSON.stringify(liveVideoCatalog) }
+        data: { payload }
     });
     await loadVideoCatalogFromAppwrite();
+    } finally { catalogWriteInFlight = false; }
 }
 
 async function editVideoCatalogGroup(kind, groupId) {
@@ -517,6 +525,7 @@ installVideoCatalogAdminUi();
 hookVideoCatalogAdminModal();
 let catalogRefreshInFlight = null;
 function refreshLiveVideoCatalog() {
+    if (catalogWriteInFlight) return Promise.resolve(false);
     if (catalogRefreshInFlight) return catalogRefreshInFlight;
     catalogRefreshInFlight = loadVideoCatalogFromAppwrite({quiet:true})
         .finally(()=>{catalogRefreshInFlight=null;});
