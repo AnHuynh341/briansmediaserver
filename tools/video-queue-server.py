@@ -231,7 +231,7 @@ def serve():
             if path == "/worker/heartbeat" and method == "POST":
                 return self.reply(200,{"ok":True})
             if path == "/worker/claim" and method == "POST":
-                return self.reply(200,{"job":q.claim()})
+                return self.reply(200,{"job":q.claim(),"published_ids":[j["id"] for j in q.jobs() if j["state"]=="published"]})
             match = re.fullmatch(r"/(worker/)?jobs/(\d+)(?:/(retry|cancel|progress|finish|fail))?",path)
             if not match:
                 return self.reply(404,{"error":"Not found"})

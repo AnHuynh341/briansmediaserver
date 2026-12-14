@@ -11,9 +11,14 @@ import threading
 import time
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 def call(path, data=None):
-    request = urllib.request.Request(os.environ["VIDEO_QUEUE_URL"].rstrip("/")+path,
+    base = os.environ["VIDEO_QUEUE_URL"].rstrip("/")
+    parsed = urlparse(base)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise RuntimeError("VIDEO_QUEUE_URL must be a trusted HTTPS endpoint")
+    request = urllib.request.Request(base+path,
         data=json.dumps(data or {}).encode(), method="POST",
         headers={"Authorization":"Bearer "+os.environ["VIDEO_QUEUE_TOKEN"],"Content-Type":"application/json"})
     with urllib.request.urlopen(request,timeout=60) as r:
@@ -152,7 +157,13 @@ def main():
     while True:
         try:
             workspace()
-            job = call("/worker/claim").get("job")
+            response = call("/worker/claim")
+            # Clean up a published job even if the final HTTP response was lost.
+            for jid in response.get("published_ids", []):
+                folder = root/str(int(jid))
+                if folder.is_dir() and not folder.is_symlink() and folder.resolve().parent == root:
+                    shutil.rmtree(folder)
+            job = response.get("job")
             if not job:
                 time.sleep(8)
                 continue

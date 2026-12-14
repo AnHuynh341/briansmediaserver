@@ -88,3 +88,8 @@ Deploy the updated static site as usual. Sign in as verified administrator, open
 Single worker only: do not reuse its token on multiple machines. The existing Appwrite catalog is a single shared JSON row, so avoid simultaneous manual catalog changes or manual video-add publication during worker publication. Uploads use immutable R2 destinations and verify size; if an old orphan conflicts, resolve it manually rather than overwrite. Failed jobs retain their reserved destination and files. Cancel is available only before processing. No automatic transcoding, hardware encoding, automatic captions, or queue reordering in this version. The status shows stage and command progress text, not a guaranteed numeric percentage.
 
 Test with a short authorized video: queue while Fedora is off; boot and verify download, remux, upload, publication, playback, thumbnail/subtitles and HDD cleanup. Test duplicate ID, invalid URL, unauthorized browser, missing HDD, worker restart and failure/retry. Keep the feature branch unmerged until these checks pass in your environment.
+
+Local unit tests (no Appwrite, R2 or YouTube credentials needed):
+
+    python3 -m unittest discover -s tests -p 'test_video_queue.py'
+
