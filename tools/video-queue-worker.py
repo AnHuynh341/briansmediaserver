@@ -94,6 +94,8 @@ def process(job, root):
                 "--no-overwrites","--concurrent-fragments","1","-f",fmt,
                 "--merge-output-format","mp4","--write-thumbnail","--convert-thumbnails","jpg",
                 "-o",str(folder/"source.%(ext)s")]
+        if job.get("auto_title"):
+            args += ["--write-info-json"]
         if job["subtitles"] and job["languages"]:
             args += ["--write-subs","--sub-langs",job["languages"],"--sub-format","vtt"]
         args += ["--","https://www.youtube.com/watch?v="+source]
@@ -115,6 +117,19 @@ def process(job, root):
         progress("thumbnail","Extracting one frame")
         run(["ffmpeg","-nostdin","-y","-v","error","-ss",str(min(5,duration/2)),
              "-i",str(ready),"-frames:v","1","-threads","1",str(thumbnail)],folder)
+    source_title = ""
+    if job.get("auto_title"):
+        info_path = folder/"source.info.json"
+        if info_path.is_file():
+            source_title = str(json.loads(info_path.read_text(encoding="utf-8")).get("title") or "").strip()
+        if not source_title:
+            # Recovery of an already prepared file without its metadata.
+            raw = subprocess.check_output(["yt-dlp","--ignore-config","--no-playlist","--no-cache-dir",
+                "--skip-download","--dump-single-json","--","https://www.youtube.com/watch?v="+source],
+                cwd=folder)
+            source_title = str(json.loads(raw).get("title") or "").strip()
+        if not source_title:
+            raise RuntimeError("Unable to retrieve original video title")
     remote = os.environ["VIDEO_R2_REMOTE"].rstrip("/")+"/youtube/"+job["channel"]+"/"+job["video_id"]
     tracks = []
     files = [(ready,"video.mp4"),(thumbnail,"thumbnail.jpg")]
@@ -133,7 +148,7 @@ def process(job, root):
         if stat.get("Size") != local.stat().st_size:
             raise RuntimeError("R2 size verification failed: "+name)
     progress("publishing","Registering catalog metadata")
-    call(f"/worker/jobs/{jid}/finish",dict(height=v["height"],duration=duration,tracks=tracks))
+    call(f"/worker/jobs/{jid}/finish",dict(height=v["height"],duration=duration,tracks=tracks,source_title=source_title))
     # Never remove original user media, only this worker-owned job directory.
     shutil.rmtree(folder)
 

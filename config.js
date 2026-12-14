@@ -102,7 +102,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const script = document.createElement('script');
-    script.src = 'video-catalog.js?v=r2-delete-20260923-1';
+    script.src = 'video-catalog.js?v=live-queue-20261214-2';
     script.dataset.w41itVideoCatalog = 'true';
     script.async = false;
     document.body.appendChild(script);

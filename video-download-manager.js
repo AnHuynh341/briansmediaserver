@@ -6,14 +6,13 @@
     section.className = 'admin-cover-tools';
     section.style.cssText = 'display:grid;gap:8px;margin:16px 0;min-width:0';
     section.innerHTML = '<h3>Download Manager</h3><small>Queue authorized video downloads for your workstation (720p maximum, no video encoding).</small>'+
-      '<label>Queue API HTTPS URL<input id="vqEndpoint" type="url" placeholder="https://queue.example.com"></label>'+
+      '<small>Queue server: queue.anhuynh341.online</small>'+
       '<form id="vqForm" style="display:grid;gap:8px">'+
       '<label>YouTube URL<input name="url" type="url" required></label>'+
-      '<label>Video title<input name="title" required maxlength="300"></label>'+
+      '<label><input name="auto_title" type="checkbox" checked> Use original YouTube title</label>'+
+      '<label id="vqTitleRow" hidden>Video title<input name="title" maxlength="300"></label>'+
       '<label>Existing channel<select id="vqChannels"><option value="">New / custom channel</option></select></label>'+
-      '<label>Channel ID<input name="channel" required pattern="[a-z0-9][a-z0-9_-]{0,79}"></label>'+
-      '<label>New channel name<input name="channel_name" maxlength="150"></label>'+
-      '<label>Video ID<input name="video_id" required pattern="[a-z0-9][a-z0-9_-]{0,79}"></label>'+
+      '<label id="vqNewChannelRow">New channel name<input name="channel_name" maxlength="150" required></label>'+
       '<label>Maximum resolution<select name="quality"><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>'+
       '<label><input name="subtitles" type="checkbox" checked> Download available subtitles</label>'+
       '<label>Subtitle languages<input name="languages" value="en" placeholder="en,ja"></label>'+
@@ -22,9 +21,10 @@
       '<div id="vqList" style="display:grid;gap:8px;max-height:380px;overflow:auto"></div>';
     host.insertBefore(section,host.querySelector('.modal-actions'));
     const $ = id => section.querySelector('#'+id);
-    const form = $('vqForm'), endpoint = $('vqEndpoint'), status = $('vqStatus');
-    endpoint.value = localStorage.getItem('w41it-video-queue-endpoint') || '';
+    const form = $('vqForm'), status = $('vqStatus');
+    const endpoint = 'https://queue.anhuynh341.online';
     let edit = null, busy = false, lastAuth = '';
+    let knownPublished = null;
     function allowed() {
         return typeof currentUserRole !== 'undefined' && currentUserRole === 'admin' &&
             currentAuthMode === 'verified-admin' && currentUserAuthId === APPWRITE_ADMIN_USER_ID;
@@ -36,23 +36,25 @@
         select.replaceChildren(new Option('New / custom channel',''));
         groups.forEach(g => select.add(new Option(g.name || g.id,g.id)));
         select.value = selected;
+        syncForm();
     }
-    $('vqChannels').onchange = e => { form.elements.channel.value=e.target.value; };
-    function base() {
-        const url = new URL(endpoint.value.trim());
-        if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-            throw new Error('Use an HTTPS queue API URL');
-        return url.href.replace(/\/+$/,'');
+    function syncForm() {
+        const manual = !form.elements.auto_title.checked;
+        $('vqTitleRow').hidden = !manual;
+        $('vqTitleRow').style.display = manual ? '' : 'none';
+        form.elements.title.required = manual;
+        form.elements.title.disabled = !manual;
+        const isNew = !$('vqChannels').value;
+        $('vqNewChannelRow').hidden = !isNew;
+        $('vqNewChannelRow').style.display = isNew ? '' : 'none';
+        form.elements.channel_name.required = isNew;
+        form.elements.channel_name.disabled = !isNew;
     }
+    $('vqChannels').onchange = syncForm;
+    form.elements.auto_title.onchange = syncForm;
     async function api(path,method='GET',data) {
         if (!allowed()) throw new Error('Verified administrator required');
-        const target = base();
-        // Never send the admin JWT to a new host without explicit confirmation.
-        if (localStorage.getItem('w41it-video-queue-endpoint') !== target) {
-            if (!confirm('Trust this queue server with a short-lived Appwrite admin JWT?\n'+target))
-                throw new Error('Queue endpoint not approved');
-            localStorage.setItem('w41it-video-queue-endpoint',target);
-        }
+        const target = endpoint;
         const user = await account.get();
         if (!isVerifiedAdminAccount(user)) throw new Error('Verified administrator required');
         const jwt = (await account.createJWT()).jwt;
@@ -64,17 +66,22 @@
         return result;
     }
     function reset() {
-        edit = null; form.reset(); $('vqReset').hidden = true;
+        edit = null; form.reset(); $('vqChannels').value=''; syncForm(); $('vqReset').hidden = true;
         form.querySelector('[type=submit]').textContent='Add to queue';
     }
     $('vqReset').onclick=reset;
     function render(data) {
         status.textContent=data.worker_online?'Worker online':'Worker offline — jobs remain queued';
+        const published = new Set(data.jobs.filter(j=>j.state==='published').map(j=>j.id));
+        if (knownPublished === null || [...published].some(id=>!knownPublished.has(id))) {
+            if (typeof refreshLiveVideoCatalog === 'function') void refreshLiveVideoCatalog();
+        }
+        knownPublished = published;
         const list=$('vqList'); list.replaceChildren();
         for (const j of data.jobs.slice().reverse()) {
             const row=document.createElement('div');
             row.style.cssText='border:1px solid rgba(128,128,128,.35);padding:8px;border-radius:8px;overflow-wrap:anywhere';
-            const title=document.createElement('strong'); title.textContent=j.title;
+            const title=document.createElement('strong'); title.textContent=j.title || 'Original YouTube title (resolved by worker)';
             const detail=document.createElement('div');
             detail.textContent=j.channel+'/'+j.video_id+' · '+j.quality+'p max · '+j.state+' / '+j.stage+' '+j.detail;
             row.append(title,detail);
@@ -84,9 +91,16 @@
                 row.append(b);
             }
             if (j.state==='queued') {
-                button('Edit',()=>{edit=j.id;for(const key of ['url','title','channel','channel_name','video_id','quality','languages'])
-                    form.elements[key].value=j[key];form.elements.subtitles.checked=j.subtitles;
-                    $('vqReset').hidden=false;form.querySelector('[type=submit]').textContent='Save changes';});
+                if (!j.retried) button('Edit',()=>{
+                    edit=j;
+                    for(const key of ['url','title','channel_name','quality','languages']) form.elements[key].value=j[key] || '';
+                    $('vqChannels').value=j.channel;
+                    if (!$('vqChannels').value) form.elements.channel_name.value=j.channel_name || '';
+                    form.elements.auto_title.checked=j.auto_title === true;
+                    form.elements.subtitles.checked=j.subtitles;
+                    syncForm();
+                    $('vqReset').hidden=false;form.querySelector('[type=submit]').textContent='Save changes';
+                });
                 button('Cancel',async()=>{if(confirm('Cancel queued video?')){await api('/jobs/'+j.id+'/cancel','POST',{});await refresh();}});
             }
             if(j.state==='failed') button('Retry',async()=>{await api('/jobs/'+j.id+'/retry','POST',{});await refresh();});
@@ -94,7 +108,7 @@
         }
     }
     async function refresh() {
-        if (busy || !allowed() || !endpoint.value.trim()) return;
+        if (busy || !allowed()) return;
         busy=true;
         try{channels();render(await api('/jobs'));}catch(e){status.textContent=e.message;}
         finally{busy=false;}
@@ -106,18 +120,22 @@
         busy=true;
         try{
             const data=Object.fromEntries(new FormData(form));
+            data.auto_title=form.elements.auto_title.checked;
+            data.channel=$('vqChannels').value;
             data.subtitles=form.elements.subtitles.checked;data.quality=Number(data.quality);
-            render(await api(edit===null?'/jobs':'/jobs/'+edit,edit===null?'POST':'PATCH',data));
+            if(edit && data.url===edit.url && (data.channel===edit.channel ||
+                (!data.channel && data.channel_name===edit.channel_name))) data.video_id=edit.video_id;
+            render(await api(edit===null?'/jobs':'/jobs/'+edit.id,edit===null?'POST':'PATCH',data));
             reset();
         }catch(e){status.textContent=e.message;}finally{busy=false;}
     };
     setInterval(()=>{
         const modal=document.getElementById('adminModal');
-        if(!allowed()){section.hidden=true;section.style.display='none';$('vqList').replaceChildren();if(lastAuth){reset();lastAuth='';}return;}
+        if(!allowed()){section.hidden=true;section.style.display='none';$('vqList').replaceChildren();if(lastAuth){reset();lastAuth='';knownPublished=null;}return;}
         section.hidden=false;section.style.display='grid';lastAuth='admin';
-        if(!modal.classList.contains('hidden') && endpoint.value.trim() &&
-           localStorage.getItem('w41it-video-queue-endpoint')===endpoint.value.trim().replace(/\/+$/,'')) refresh();
+        if(!modal.classList.contains('hidden') && !document.hidden) refresh();
     },10000);
     section.hidden=!allowed();section.style.display=allowed()?'grid':'none';
-    document.getElementById('navAdminPanel')?.addEventListener('click',()=>{section.hidden=!allowed();section.style.display=allowed()?'grid':'none';channels();if(endpoint.value && localStorage.getItem('w41it-video-queue-endpoint')===endpoint.value.trim().replace(/\/+$/,''))refresh();});
+    syncForm();
+    document.getElementById('navAdminPanel')?.addEventListener('click',()=>{section.hidden=!allowed();section.style.display=allowed()?'grid':'none';channels();refresh();});
 })();

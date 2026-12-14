@@ -9,6 +9,8 @@ const VIDEO_CATALOG_ROW_ID = 'current';
 
 let videoCatalogLoadedFromAppwrite = false;
 let liveVideoCatalog = null;
+let lastAppliedCatalogPayload = null;
+let catalogWriteInFlight = false;
 
 
 const VIDEO_R2_DELETE_ALLOWED_EXTENSIONS = new Set([
@@ -146,6 +148,7 @@ function applyLiveVideoCatalog(raw) {
     VIDEO_SERIES.splice(0, VIDEO_SERIES.length, ...normalized.VIDEO_SERIES);
     YOUTUBE_CHANNELS.splice(0, YOUTUBE_CHANNELS.length, ...normalized.YOUTUBE_CHANNELS);
     liveVideoCatalog = raw;
+    lastAppliedCatalogPayload = JSON.stringify(raw);
     videoCatalogLoadedFromAppwrite = true;
 
     const active = typeof getVideoSeries === 'function'
@@ -157,6 +160,12 @@ function applyLiveVideoCatalog(raw) {
     }
 
     if (typeof renderVideoHome === 'function') renderVideoHome();
+    const channelView = document.getElementById('videoYoutubeChannelView');
+    if (channelView && !channelView.classList.contains('hidden') && channelView.dataset.seriesId &&
+        typeof renderVideoYoutubeChannelView === 'function') {
+        const channel = getVideoSeries(channelView.dataset.seriesId);
+        if (channel) renderVideoYoutubeChannelView(channel);
+    }
     renderVideoCatalogAdmin();
 }
 
@@ -175,7 +184,8 @@ async function loadVideoCatalogFromAppwrite({ quiet = false } = {}) {
             throw new Error('Catalog payload is missing VIDEO_SERIES/YOUTUBE_CHANNELS arrays.');
         }
 
-        applyLiveVideoCatalog(parsed);
+        if (!liveVideoCatalog || lastAppliedCatalogPayload !== JSON.stringify(parsed)) applyLiveVideoCatalog(parsed);
+        else videoCatalogLoadedFromAppwrite = true;
         if (!quiet) {
             setVideoCatalogAdminStatus(
                 `Live TablesDB catalog loaded: ${parsed.VIDEO_SERIES.length} anime groups, ${parsed.YOUTUBE_CHANNELS.length} YouTube channels.`,
@@ -298,13 +308,18 @@ async function saveLiveVideoCatalog(message = 'Saving catalog…') {
     if (!videoTablesDB) throw new Error('Appwrite TablesDB client is not ready.');
 
     setVideoCatalogAdminStatus(message, false);
+    const payload = JSON.stringify(liveVideoCatalog);
+    catalogWriteInFlight = true;
+    try {
+    if (catalogRefreshInFlight) await catalogRefreshInFlight;
     await videoTablesDB.updateRow({
         databaseId: DATABASE_ID,
         tableId: VIDEO_CATALOG_TABLE_ID,
         rowId: VIDEO_CATALOG_ROW_ID,
-        data: { payload: JSON.stringify(liveVideoCatalog) }
+        data: { payload }
     });
     await loadVideoCatalogFromAppwrite();
+    } finally { catalogWriteInFlight = false; }
 }
 
 async function editVideoCatalogGroup(kind, groupId) {
@@ -508,4 +523,22 @@ function hookVideoCatalogAdminModal() {
 
 installVideoCatalogAdminUi();
 hookVideoCatalogAdminModal();
-void loadVideoCatalogFromAppwrite({ quiet: true });
+let catalogRefreshInFlight = null;
+function refreshLiveVideoCatalog() {
+    if (catalogWriteInFlight) return Promise.resolve(false);
+    if (catalogRefreshInFlight) return catalogRefreshInFlight;
+    catalogRefreshInFlight = loadVideoCatalogFromAppwrite({quiet:true})
+        .finally(()=>{catalogRefreshInFlight=null;});
+    return catalogRefreshInFlight;
+}
+function refreshVisibleVideoCatalog() {
+    if (document.hidden || !currentUser) return;
+    const main = document.getElementById('mainPage');
+    const modal = document.getElementById('adminModal');
+    if (main?.classList.contains('video-mode') || (modal && !modal.classList.contains('hidden')))
+        void refreshLiveVideoCatalog();
+}
+setInterval(refreshVisibleVideoCatalog, 10000);
+document.addEventListener('visibilitychange', refreshVisibleVideoCatalog);
+document.getElementById('navVideo')?.addEventListener('click',()=>void refreshLiveVideoCatalog());
+void refreshLiveVideoCatalog();
