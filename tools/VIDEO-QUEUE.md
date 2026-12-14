@@ -93,3 +93,7 @@ Local unit tests (no Appwrite, R2 or YouTube credentials needed):
 
     python3 -m unittest discover -s tests -p 'test_video_queue.py'
 
+
+## Download Manager polish
+
+The frontend uses the fixed HTTPS endpoint https://queue.anhuynh341.online. Original titles are selected by default and resolved by the worker using yt-dlp metadata. Channel IDs are generated from a new channel name; video IDs encode the exact YouTube ID. Existing IDs and jobs remain unchanged. Both VPS and Fedora need the updated scripts before using the new form. Visible video views poll the catalog every ten seconds and refresh only when it changes; this does not reload the page or restart playback.

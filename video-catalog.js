@@ -157,6 +157,12 @@ function applyLiveVideoCatalog(raw) {
     }
 
     if (typeof renderVideoHome === 'function') renderVideoHome();
+    const channelView = document.getElementById('videoYoutubeChannelView');
+    if (channelView && !channelView.classList.contains('hidden') && channelView.dataset.seriesId &&
+        typeof renderVideoYoutubeChannelView === 'function') {
+        const channel = getVideoSeries(channelView.dataset.seriesId);
+        if (channel) renderVideoYoutubeChannelView(channel);
+    }
     renderVideoCatalogAdmin();
 }
 
@@ -175,7 +181,8 @@ async function loadVideoCatalogFromAppwrite({ quiet = false } = {}) {
             throw new Error('Catalog payload is missing VIDEO_SERIES/YOUTUBE_CHANNELS arrays.');
         }
 
-        applyLiveVideoCatalog(parsed);
+        if (!liveVideoCatalog || JSON.stringify(liveVideoCatalog) !== JSON.stringify(parsed)) applyLiveVideoCatalog(parsed);
+        else videoCatalogLoadedFromAppwrite = true;
         if (!quiet) {
             setVideoCatalogAdminStatus(
                 `Live TablesDB catalog loaded: ${parsed.VIDEO_SERIES.length} anime groups, ${parsed.YOUTUBE_CHANNELS.length} YouTube channels.`,
@@ -508,4 +515,21 @@ function hookVideoCatalogAdminModal() {
 
 installVideoCatalogAdminUi();
 hookVideoCatalogAdminModal();
-void loadVideoCatalogFromAppwrite({ quiet: true });
+let catalogRefreshInFlight = null;
+function refreshLiveVideoCatalog() {
+    if (catalogRefreshInFlight) return catalogRefreshInFlight;
+    catalogRefreshInFlight = loadVideoCatalogFromAppwrite({quiet:true})
+        .finally(()=>{catalogRefreshInFlight=null;});
+    return catalogRefreshInFlight;
+}
+function refreshVisibleVideoCatalog() {
+    if (document.hidden || !currentUser) return;
+    const main = document.getElementById('mainPage');
+    const modal = document.getElementById('adminModal');
+    if (main?.classList.contains('video-mode') || (modal && !modal.classList.contains('hidden')))
+        void refreshLiveVideoCatalog();
+}
+setInterval(refreshVisibleVideoCatalog, 10000);
+document.addEventListener('visibilitychange', refreshVisibleVideoCatalog);
+document.getElementById('navVideo')?.addEventListener('click',()=>void refreshLiveVideoCatalog());
+void refreshLiveVideoCatalog();

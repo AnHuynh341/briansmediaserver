@@ -1256,6 +1256,7 @@ function openYoutubeChannel(seriesId) {
     document.getElementById('videoYoutubeChannelView')?.classList.remove('hidden');
 
     const page = document.getElementById('videoYoutubeChannelView');
+    if (page) page.dataset.seriesId = series.id;
     if (page) page.scrollTop = 0;
 }
 

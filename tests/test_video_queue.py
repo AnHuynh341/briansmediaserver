@@ -27,7 +27,7 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(server.validate(self.data)["url"],
                          "https://www.youtube.com/watch?v=abcdefghijk")
         for changes in ({"url":"https://youtube.com.example/watch?v=abcdefghijk"},
-                        {"channel":"../unsafe"}, {"quality":1080}, {"video_id":""}):
+                        {"channel":"../unsafe"}, {"quality":1080}, {"video_id":"../bad"}):
             with self.assertRaises(ValueError):
                 server.validate(dict(self.data,**changes))
 
@@ -53,6 +53,19 @@ class QueueTests(unittest.TestCase):
         self.assertEqual(self.q.claim()["id"],2)
         with self.assertRaises(ValueError):
             self.q.add(self.data)
+
+    def test_auto_metadata(self):
+        data = dict(self.data, channel="", channel_name="The Tank Museum", video_id="", title="", auto_title=True)
+        self.q.add(data)
+        job = self.q.claim()
+        self.assertEqual(job["channel"], "the-tank-museum")
+        self.assertEqual(job["video_id"], "yt-" + b"abcdefghijk".hex())
+        self.assertTrue(job["auto_title"])
+        with self.assertRaises(ValueError):
+            self.q.finish(job,dict(height=720,duration=10,tracks=[]))
+        self.q.finish(job,dict(height=720,duration=10,tracks=[],source_title="Original title"))
+        self.assertEqual(self.q.get(1)["title"],"Original title")
+        self.assertEqual(self.catalog["YOUTUBE_CHANNELS"][0]["videos"][0]["title"],"Original title")
 
     def test_reject_bad_finish(self):
         self.q.add(self.data)
