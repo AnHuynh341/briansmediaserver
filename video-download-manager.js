@@ -52,7 +52,7 @@
     const form = $('vqForm'), status = $('vqStatus');
     const endpoint = 'https://queue.anhuynh341.online';
     let edit = null, busy = false, lastAuth = '';
-    let knownPublished = null, channelsInitialized = false, submitting = false;
+    let knownPublished = null, channelsInitialized = false, submitting = false, refreshTask = null;
     const submit = form.querySelector('[type=submit]');
     function allowed() {
         return typeof currentUserRole !== 'undefined' && currentUserRole === 'admin' &&
@@ -175,18 +175,23 @@
         }
     }
     async function refresh() {
+        if (refreshTask) return refreshTask;
         if (busy || !allowed()) return;
         busy=true;
-        try{channels();render(await api('/jobs'));}catch(e){$('vqWorker').textContent='Connection unavailable';$('vqWorker').dataset.state='offline';message(e.message,true);}
-        finally{busy=false;}
+        refreshTask = (async()=>{
+            try{channels();render(await api('/jobs'));}catch(e){$('vqWorker').textContent='Connection unavailable';$('vqWorker').dataset.state='offline';message(e.message,true);}
+            finally{busy=false;refreshTask=null;}
+        })();
+        return refreshTask;
     }
     $('vqRefresh').onclick=refresh;
     form.onsubmit=async e=>{
         e.preventDefault();
         if(submitting) return;
-        if(busy) { message('Queue is refreshing. Please try again in a moment.'); return; }
-        submitting=true;busy=true;syncForm();message();
+        submitting=true;syncForm();message();
         try{
+            if(refreshTask) await refreshTask;
+            busy=true;
             const data=Object.fromEntries(new FormData(form));
             data.auto_title=form.elements.auto_title.checked;
             data.channel=$('vqChannels').value;
@@ -194,7 +199,8 @@
             if(edit && data.url===edit.url && (data.channel===edit.channel ||
                 (!data.channel && data.channel_name===edit.channel_name))) data.video_id=edit.video_id;
             render(await api(edit===null?'/jobs':'/jobs/'+edit.id,edit===null?'POST':'PATCH',data));
-            reset();message('Video added to queue.');
+            const wasEditing = edit !== null;
+            reset();message(wasEditing?'Changes saved.':'Video added to queue.');
         }catch(e){message(e.message,true);}finally{submitting=false;busy=false;syncForm();}
     };
     setInterval(()=>{
