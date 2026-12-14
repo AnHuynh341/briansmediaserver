@@ -1,0 +1,119 @@
+/* Isolated Download Manager design; does not affect other admin controls. */
+#videoDownloadManager {
+  --vq-bg: #1b1b1b;
+  --vq-fg: #f4f4f4;
+  --vq-muted: #b5b5b5;
+  --vq-border: #505050;
+  --vq-divider: #343434;
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+  margin: 18px 0;
+  padding: 18px;
+  border: 1px solid #303030;
+  border-radius: 16px;
+  background: var(--vq-bg);
+  color: var(--vq-fg);
+  color-scheme: dark;
+  text-align: left;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+}
+#videoDownloadManager *, #videoDownloadManager *::before, #videoDownloadManager *::after { box-sizing: border-box; }
+#videoDownloadManager [hidden], #videoDownloadManager[hidden] { display: none !important; }
+#videoDownloadManager .vq-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px;
+  flex-wrap: wrap; border-bottom: 1px solid var(--vq-divider); padding-bottom: 17px;
+}
+#videoDownloadManager h3 {
+  color: var(--vq-fg); margin: 0; font-size: clamp(19px, 4vw, 23px);
+  line-height: 1.22; font-weight: 700; letter-spacing: -.035em; text-transform: none;
+}
+#videoDownloadManager .vq-worker { font-size: 13px; color: var(--vq-muted); white-space: nowrap; }
+#videoDownloadManager .vq-worker[data-state="offline"] { color: #e1ba8a; }
+#videoDownloadManager .vq-form { display: grid; gap: 17px; min-width: 0; }
+#videoDownloadManager label, #videoDownloadManager legend {
+  margin: 0; padding: 0; font-size: 14px; line-height: 1.4;
+  font-weight: 500; text-transform: none; letter-spacing: normal; color: var(--vq-muted);
+}
+#videoDownloadManager .vq-field { display: grid; gap: 10px; min-width: 0; }
+#videoDownloadManager .vq-field input, #videoDownloadManager .vq-field select {
+  display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px 15px; margin: 0;
+  border: 1px solid var(--vq-border); border-radius: 999px;
+  background: transparent; box-shadow: none; color: var(--vq-fg);
+  font: inherit; font-size: 16px; letter-spacing: normal; text-transform: none;
+  outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+#videoDownloadManager input::placeholder { color: #858585; opacity: 1; }
+#videoDownloadManager .vq-field input:focus, #videoDownloadManager .vq-field select:focus {
+  border-color: #bcbcbc; box-shadow: 0 0 0 2px rgba(255,255,255,.08);
+}
+#videoDownloadManager .vq-select { position: relative; min-width: 0; display: block; }
+#videoDownloadManager .vq-select select { appearance: none; padding-right: 36px; cursor: pointer; text-overflow: ellipsis; }
+#videoDownloadManager .vq-select select option { background: #232323; color: #f4f4f4; }
+#videoDownloadManager .vq-select::after {
+  content: ""; position: absolute; right: 18px; top: 50%; width: 7px; height: 7px;
+  border: solid #b5b5b5; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none;
+}
+#videoDownloadManager .vq-check, #videoDownloadManager .vq-radio-options label {
+  display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer;
+  color: var(--vq-fg); font-size: 15px; font-weight: 400; text-decoration: none;
+}
+#videoDownloadManager .vq-check span { color: var(--vq-muted); text-decoration: none; }
+#videoDownloadManager input[type="checkbox"], #videoDownloadManager input[type="radio"] {
+  appearance: none; -webkit-appearance: none; display: grid; place-content: center; flex: 0 0 auto;
+  width: 21px; height: 21px; padding: 0; margin: 0; border: 1.5px solid #505050;
+  border-radius: 50%; background: transparent; cursor: pointer; box-shadow: none;
+}
+#videoDownloadManager input[type="checkbox"]:checked, #videoDownloadManager input[type="radio"]:checked { background: #f4f4f4; border-color: #f4f4f4; }
+#videoDownloadManager input[type="checkbox"]:checked::after {
+  content: ""; display: block; width: 11px; height: 6px; border: solid #171717;
+  border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg);
+}
+#videoDownloadManager input[type="radio"]:checked::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #171717; }
+#videoDownloadManager input[type="checkbox"]:focus-visible, #videoDownloadManager input[type="radio"]:focus-visible,
+#videoDownloadManager button:focus-visible { outline: 2px solid #ddd; outline-offset: 3px; }
+#videoDownloadManager .vq-resolution { border: 0; margin: 0; padding: 0; min-width: 0; }
+#videoDownloadManager .vq-resolution legend { margin-bottom: 10px; }
+#videoDownloadManager .vq-radio-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+#videoDownloadManager .vq-radio-options label { white-space: nowrap; gap: 7px; }
+#videoDownloadManager button {
+  font: inherit; letter-spacing: normal; text-transform: none; cursor: pointer; transition: background .15s, color .15s;
+}
+#videoDownloadManager .vq-primary {
+  min-height: 44px; width: 100%; padding: 10px 16px; border: 0; border-radius: 999px;
+  background: #f4f4f4; color: #151515; font-size: 15px; font-weight: 600;
+}
+#videoDownloadManager .vq-primary:hover:not(:disabled) { background: #dcdcdc; }
+#videoDownloadManager .vq-primary:disabled { background: #292929; color: #777; cursor: not-allowed; }
+#videoDownloadManager .vq-secondary {
+  border: 1px solid #494949; border-radius: 999px; background: transparent; color: #ddd;
+  min-height: 34px; padding: 6px 12px; font-size: 13px; font-weight: 500;
+}
+#videoDownloadManager .vq-secondary:hover { background: #333; }
+#videoDownloadManager .vq-message { margin: 0; font-size: 13px; overflow-wrap: anywhere; color: var(--vq-muted); }
+#videoDownloadManager .vq-message[data-kind="error"] { color: #f5a4a4; }
+#videoDownloadManager .vq-queue { border-top: 1px solid var(--vq-divider); padding-top: 15px; display: grid; gap: 12px; }
+#videoDownloadManager .vq-queue-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#videoDownloadManager .vq-queue-header h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--vq-fg); }
+#videoDownloadManager .vq-count { color: var(--vq-muted); font-size: 12px; margin-left: 4px; }
+#videoDownloadManager .vq-refresh { flex-shrink: 0; }
+#videoDownloadManager .vq-list { display: grid; gap: 9px; max-height: 380px; overflow-y: auto; overscroll-behavior: contain; }
+#videoDownloadManager .vq-empty { margin: 0; color: var(--vq-muted); font-size: 13px; line-height: 1.5; }
+#videoDownloadManager .vq-job { padding: 12px; border: 1px solid #383838; border-radius: 12px; display: grid; gap: 6px; min-width: 0; }
+#videoDownloadManager .vq-job-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+#videoDownloadManager .vq-job-top strong { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; }
+#videoDownloadManager .vq-job-state { font-size: 11px; text-transform: capitalize; color: #bcbcbc; flex-shrink: 0; max-width: 42%; overflow-wrap: anywhere; }
+#videoDownloadManager .vq-job-state[data-state="published"] { color: #94cda4; }
+#videoDownloadManager .vq-job-state[data-state="failed"] { color: #f5a4a4; }
+#videoDownloadManager .vq-job-state[data-state="working"] { color: #b7d7fa; }
+#videoDownloadManager .vq-job-meta, #videoDownloadManager .vq-job-detail { margin: 0; font-size: 12px; color: var(--vq-muted); overflow-wrap: anywhere; }
+#videoDownloadManager .vq-job-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#videoDownloadManager .vq-job-actions:empty { display: none; }
+@media (max-width: 380px) {
+  #videoDownloadManager { padding: 14px; gap: 18px; }
+  #videoDownloadManager .vq-header { gap: 6px 9px; }
+  #videoDownloadManager .vq-radio-options { gap: 6px 12px; }
+  #videoDownloadManager .vq-radio-options label { gap: 6px; }
+}
