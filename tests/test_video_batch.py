@@ -120,11 +120,12 @@ class BatchTests(unittest.TestCase):
         (self.root / "unrelated.txt").touch()
         (self.root / "outside").symlink_to(self.root.parent)
         keys = [c.KEY_DOWN, " ", c.KEY_RIGHT, "\n", *"Edited", "\n", c.KEY_DOWN, " ",
-                c.KEY_LEFT, c.KEY_UP, "\n", " ", c.KEY_LEFT, c.KEY_END, "\n"]
+                c.KEY_LEFT, c.KEY_LEFT, c.KEY_UP, "\n", " ", c.KEY_LEFT, "b", c.KEY_END, "\n"]
         for width in (48, 96):
             picker = self.picker(keys, width)
             with patch.object(batch, "probe", return_value=MEDIA):
                 self.assertTrue(picker.browse())
+            self.assertEqual(picker.path, self.root)
             self.assertEqual(picker.order(), [nested, self.paths[0]])
             self.assertEqual(picker.cache[self.paths[0]].override, "Edited")
             self.assertEqual(picker.cache[self.paths[0]].selected, set())
@@ -134,8 +135,23 @@ class BatchTests(unittest.TestCase):
             self.assertIn(("other", self.root / "outside"), entries)
             self.assertEqual(entries[-1], ("continue", None))
 
+    def test_only_b_steps_back(self):
+        ignored = [c.KEY_LEFT, c.KEY_LEFT, c.KEY_BACKSPACE, "\x7f", "\b", "\x1b", "q"]
+        picker = self.picker([*ignored, "\n", "b", *ignored, "B"])
+        self.assertEqual(picker.menu("Choose", ["One"]), 0)
+        self.assertIsNone(picker.menu("Choose", ["One"]))
+        self.assertFalse(picker.browse())
+        self.assertFalse(list(picker.screen.get_wch.side_effect))
+
+    def test_left_and_b_in_title_are_text_editing_keys(self):
+        picker = self.picker([" ", c.KEY_RIGHT, "\n", "B", "y", c.KEY_LEFT, "b", "\n",
+                              c.KEY_LEFT, c.KEY_LEFT, c.KEY_END, "\n"])
+        with patch.object(batch, "probe", return_value=MEDIA):
+            self.assertTrue(picker.browse())
+        self.assertEqual(picker.cache[self.paths[0]].override, "Bby")
+
     def test_review_requires_explicit_confirmation(self):
-        keys = [c.KEY_END, "\n", "\n", "\x1b", c.KEY_END, "\n", *"PUBLISH", "\n"]
+        keys = [c.KEY_END, "\n", "\n", c.KEY_LEFT, "\x1b", "b", c.KEY_END, "\n", *"PUBLISH", "\n"]
         picker = self.picker(keys)
         with patch.object(batch, "probe", return_value=MEDIA):
             picker.select(self.paths[0])

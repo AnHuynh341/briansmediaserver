@@ -10,7 +10,7 @@ from pathlib import Path
 import video_batch as batch
 
 ENTER = ("\n", "\r", c.KEY_ENTER)
-BACK = ("\x1b", c.KEY_LEFT, c.KEY_BACKSPACE, "\x7f", "\b")
+BACK = ("b", "B")
 BOLD = c.A_BOLD
 DIM = c.A_DIM
 ACTIVE = c.A_REVERSE | BOLD
@@ -139,11 +139,11 @@ class Picker:
 
     def menu(self, title, labels, index=0):
         while True:
-            self.frame(title, "↑↓  Move    Enter  Choose    Esc  Back")
+            self.frame(title, "↑↓  Move    Enter  Choose    B  Back")
             for y, i in enumerate(window(index, len(labels), self.rows), 3):
                 self.put(y, 2, "  " + labels[i] + "  ", ACTIVE if i == index else 0)
             key = self.key()
-            if key in BACK or key == "q":
+            if key in BACK:
                 return None
             if key in ENTER:
                 return index
@@ -217,7 +217,7 @@ class Picker:
             self.put(7, x, "Right arrow opens its settings.", DIM)
             self.put(9, x, "A  Select all videos here")
             self.put(10, x, "End  Jump to Continue")
-            self.put(11, x, "Esc  Back with choices saved")
+            self.put(11, x, "B  Back with choices saved")
             return 0
         self.put(3, x, f"{clip.video['height']}p   ·   {int(clip.duration)//60}:{int(clip.duration)%60:02d}"
                  f"   ·   {clip.video.get('codec_name', '')}", self.accent)
@@ -250,8 +250,8 @@ class Picker:
             kind, path = entries[self.index]
             ordered = self.order()
             clip = self.cache[path] if path in self.selected else None
-            help_text = ("↑↓ Move  Enter Edit/toggle  ← Files" if focus >= 0 else
-                         "Space Select  → Edit  End Continue  Esc Back")
+            help_text = ("↑↓ Move  Enter Edit/toggle  ← Files  B Back" if focus >= 0 else
+                         "Space Select  → Edit  End Continue  B Back")
             self.frame(f"{len(ordered)} selected  ·  {self.target.name}", help_text)
             self.put(1, 1, str(self.path), DIM)
             split = self.w // 2 if self.w >= 74 else 0
@@ -278,7 +278,7 @@ class Picker:
                 self.put(self.h-2, 1, path.name, DIM)
             key = self.key()
             if focus >= 0:
-                if key in BACK or key == "\t":
+                if key in BACK or key in (c.KEY_LEFT, "\t"):
                     focus = -1
                 elif key in ENTER or key == " ":
                     if focus == 0:
@@ -294,8 +294,6 @@ class Picker:
                 else:
                     focus = move(focus, key, fields, self.rows)
                 continue
-            if key in ("q", "\x1b"):
-                return False
             try:
                 if key in BACK:
                     if self.path == self.root:
@@ -361,7 +359,7 @@ class Picker:
                 prefix = f"E{target.start+i:02}" if target.series else f"{i+1}."
                 labels.append(f"{prefix}   {title}    ·   {len(clip.selected)} subs")
             labels.append("Finish preview" if self.preview else f"Publish {len(clips)} video(s)  →")
-            self.frame(f"Review  ·  {target.name}", "Enter Edit/choose   End Last   Esc Files")
+            self.frame(f"Review  ·  {target.name}", "Enter Edit/choose   End Last   B Back")
             self.put(1, 1, f"{batch.LIBRARIES[target.kind][0]}  ·  Originals kept", DIM)
             for y, i in enumerate(window(index, len(labels), self.rows-1), 3):
                 self.put(y, 1, " " + labels[i] + " ", ACTIVE if i == index else 0)
@@ -395,7 +393,7 @@ class Picker:
                 elif jobs:
                     if self.preview or self.prompt(f"Type PUBLISH to upload {len(jobs)} to {target.name}") == "PUBLISH":
                         return True
-                    self.message = "Nothing uploaded. Review or press Esc."
+                    self.message = "Nothing uploaded. Review or press B."
             index = move(index, key, len(labels), self.rows-1)
 
     def run(self, get_catalog):
