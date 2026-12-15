@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unified W41IT video ingest: Anime/YouTube -> /srv/media -> R2 -> Appwrite TablesDB."""
+"""Unified W41IT video ingest: TV series/YouTube -> /srv/media -> R2 -> Appwrite TablesDB."""
 from __future__ import annotations
 
 import argparse
@@ -803,7 +803,7 @@ def validate_subtitle_source(path: Path) -> Path:
 
 
 def yazi_subtitle_source() -> Path | None:
-    start = Path.home()
+    start = Path(os.environ.get("VIDEO_SOURCE_ROOT", "/srv"))
     if not start.is_dir():
         start = Path.cwd()
 
@@ -973,7 +973,7 @@ def select_catalog_video(catalog):
         if any(item.get("videoPath") for item in group.get("videos", []))
     ]
     if anime:
-        libraries.append(("anime", "Anime series", anime))
+        libraries.append(("anime", "TV series", anime))
     if youtube:
         libraries.append(("youtube", "YouTube channels", youtube))
     if not libraries:
@@ -999,7 +999,7 @@ def select_catalog_video(catalog):
                 or group.get("id", "Untitled")
                 for group in groups
             ]
-            group_title = "Anime series" if kind == "anime" else "YouTube channel"
+            group_title = "TV series" if kind == "anime" else "YouTube channel"
             group_index = choose_numbered(
                 f"Choose a {group_title}",
                 group_labels,
@@ -1230,7 +1230,7 @@ def add_subtitle() -> int:
 def choose():
     print(
         "\nW41IT VIDEO MANAGER\n"
-        "  1. Add Anime videos\n"
+        "  1. Add TV series episodes\n"
         "  2. Add YouTube videos\n"
         "  3. Add subtitle to an existing video"
     )
@@ -1331,8 +1331,48 @@ def run(forwarded: list[str], *, keep_media: bool) -> int:
             temporary_catalog.unlink(missing_ok=True)
 
 
+def run_picker(options) -> int:
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        die("Open an interactive terminal (ssh -t) to use the picker.")
+    try:
+        import curses
+        import video_batch
+        from video_picker import Picker
+    except ImportError as error:
+        die(f"{error}. Install video_batch.py and video_picker.py beside video-add, or use --legacy.")
+
+    root = Path(options.root).expanduser().resolve()
+    if not root.is_dir():
+        die(f"Source folder not found: {root}")
+    need("ffprobe")
+    if not options.preview:
+        need("ffmpeg")
+        need("rclone")
+        api_key()
+
+    def select(screen):
+        picker = Picker(screen, root, SUBTITLE_LANGUAGE_LABELS, options.preview, options.transcode)
+        return picker.run(get_catalog)
+
+    try:
+        selection = curses.wrapper(select)
+        if selection is None:
+            print("Cancelled. Nothing uploaded.")
+            return 0
+        if selection == "subtitle":
+            return add_subtitle()
+        target, clips = selection
+        if options.preview:
+            print(f"Preview only. {len(clips)} video(s) for {target.name}. Nothing uploaded.")
+            return 0
+        video_batch.publish(target, clips, root, MEDIA, R2, get_catalog, save_catalog, options.keep_media)
+        return 0
+    except (curses.error, OSError, ValueError, subprocess.SubprocessError) as error:
+        die(f"Batch stopped: {error}. Source files kept.")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--init-appwrite", action="store_true")
     parser.add_argument(
         "--add-subtitle",
@@ -1344,13 +1384,33 @@ def main() -> int:
         action="store_true",
         help="keep finalized /srv/media files after successful R2 verification",
     )
+    parser.add_argument("--preview", action="store_true", help="try the picker offline with a blank catalog")
+    parser.add_argument("--root", default=os.environ.get("VIDEO_SOURCE_ROOT", "/srv"),
+                        help="browser root (default /srv)")
+    parser.add_argument("--legacy", action="store_true", help="use the installed anime-add/youtube-add scripts")
+    parser.add_argument("--transcode", action="store_true", help="start with forced H.264/AAC encoding")
+    parser.add_argument("--keep-source", action="store_true", help="keep originals (always on in picker)")
     known, forwarded = parser.parse_known_args()
+    if known.preview and (known.legacy or known.init_appwrite or known.add_subtitle or forwarded):
+        parser.error("--preview cannot run another workflow or pass arguments to legacy engines")
+    if not known.legacy:
+        for value in forwarded:
+            if value.startswith("-") and value.split("=", 1)[0] not in {
+                "--series-thumbnail", "--thumbnail-image", "--no-push"
+            }:
+                parser.error(f"Unknown option {value}. Use --legacy for installed engine options.")
     if known.init_appwrite:
         initialize_appwrite()
         return 0
     if known.add_subtitle:
         return add_subtitle()
-    return run(forwarded, keep_media=known.keep_media)
+    if known.legacy or forwarded:
+        if known.keep_source:
+            forwarded.append("--keep-source")
+        if known.transcode:
+            forwarded.append("--transcode")
+        return run(forwarded, keep_media=known.keep_media)
+    return run_picker(known)
 
 
 if __name__ == "__main__":
