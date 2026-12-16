@@ -1,0 +1,341 @@
+"""Media inspection and publication for the VPS video-add picker."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+import subprocess
+import tempfile
+import unicodedata
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+VIDEO_TYPES = {".mkv", ".mp4", ".m4v", ".mov", ".webm", ".avi", ".ts", ".m2ts", ".mpg", ".mpeg", ".flv"}
+TEXT_CODECS = {"ass", "ssa", "subrip", "srt", "text", "webvtt", "mov_text"}
+LANGUAGES = dict(eng="en", vie="vi", jpn="ja", kor="ko", chi="zh", zho="zh",
+                 spa="es", fre="fr", fra="fr", ger="de", deu="de", ita="it",
+                 por="pt", tha="th", ind="id", rus="ru")
+LIBRARIES = {"anime": ("TV series", "VIDEO_SERIES", "episodes"),
+             "youtube": ("YouTube channel", "YOUTUBE_CHANNELS", "videos")}
+
+
+def natural(value):
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", str(value).casefold())]
+
+
+def clean(value):
+    return " ".join("".join(c if c.isprintable() else " " for c in str(value or "")).split())
+
+
+def slug(title):
+    ascii_title = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    name = re.sub("[^a-z0-9]+", "-", ascii_title.lower())[:64].strip("-")
+    return name or "video-" + hashlib.sha256(title.encode()).hexdigest()[:12]
+
+
+def stamp(path):
+    s = path.stat()
+    return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns)
+
+
+def probe(source):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_format",
+         "-show_streams", "-of", "json", str(source)],
+        text=True, capture_output=True, timeout=20, errors="replace",
+    )
+    if result.returncode:
+        raise ValueError(clean(result.stderr) or "Cannot read video")
+    return json.loads(result.stdout)
+
+
+def tag(stream, name):
+    return next((clean(v) for k, v in stream.get("tags", {}).items() if k.lower() == name), "")
+
+
+def display_title(source, container, video):
+    title = tag(container, "title")
+    if not title:
+        sidecar = source.with_suffix(".info.json")
+        try:
+            if not sidecar.is_symlink() and sidecar.is_file() and sidecar.stat().st_size < 8_000_000:
+                data = json.loads(sidecar.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    title = clean(data.get("title"))
+        except (OSError, ValueError):
+            pass
+    return title or tag(video, "title") or clean(source.stem) or clean(source.name)
+
+
+@dataclass
+class Track:
+    label: str
+    lang: str
+    index: int | None = None
+    path: Path | None = None
+    signature: tuple = ()
+
+
+def subtitles(source, streams, language_labels):
+    tracks = []
+
+    def add(lang, title, **kwargs):
+        lang = LANGUAGES.get(lang.lower(), lang.lower())
+        if not re.fullmatch(r"[a-z]{2,3}(-[a-z0-9]{2,8})*", lang):
+            lang = "und"
+        label = language_labels.get(lang, "Subtitle" if lang == "und" else lang)
+        if title and title.casefold() != label.casefold():
+            label += f" · {title}"
+        # The browser selects by lang, so two English tracks need distinct keys.
+        n = 1
+        key = lang
+        while any(t.lang == key for t in tracks):
+            n += 1
+            key = f"{lang}-x-{n}"
+        tracks.append(Track(label if n == 1 else f"{label} ({n})", key, **kwargs))
+
+    for s in streams:
+        if s.get("codec_type") == "subtitle" and s.get("codec_name") in TEXT_CODECS:
+            add(tag(s, "language"), tag(s, "title"), index=s["index"])
+    for p in sorted(source.parent.iterdir(), key=natural):
+        if p.suffix.lower() not in {".srt", ".vtt", ".ass", ".ssa"}:
+            continue
+        if not (p.stem == source.stem or p.stem.startswith(source.stem + ".")):
+            continue
+        if p.is_symlink() or not p.is_file():
+            continue
+        suffix = p.stem[len(source.stem):].lstrip(".")
+        add(suffix.split(".")[0], suffix or p.suffix[1:], path=p, signature=stamp(p))
+    return tracks
+
+
+@dataclass
+class Clip:
+    path: Path
+    signature: tuple
+    title: str
+    video: dict
+    audio: list
+    duration: float
+    tracks: list[Track]
+    override: str = ""
+    selected: set[int] = field(default_factory=set)
+    audio_index: int = 0
+    transcode: bool = False
+
+    @property
+    def playback_title(self):
+        return self.override.strip() or self.title
+
+    @property
+    def copy_video(self):
+        return (not self.transcode and self.video.get("codec_name") == "h264"
+                and self.video.get("pix_fmt") in {"yuv420p", "yuvj420p"}
+                and "10" not in self.video.get("profile", ""))
+
+    @property
+    def chosen(self):
+        return [self.tracks[i] for i in sorted(self.selected)]
+
+    def check(self, root):
+        for path, expected in [(self.path, self.signature)] + [
+            (s.path, s.signature) for s in self.chosen if s.path
+        ]:
+            if not path.resolve().is_relative_to(root) or stamp(path) != expected:
+                raise ValueError(f"Source changed. Select it again: {path}")
+
+
+def inspect(path, labels, transcode=False):
+    signature = stamp(path)
+    data = probe(path)
+    streams = data.get("streams", [])
+    container = data.get("format", {})
+    video = next((s for s in streams if s.get("codec_type") == "video"
+                  and not s.get("disposition", {}).get("attached_pic")), None)
+    if not video or not video.get("height"):
+        raise ValueError("No playable video stream")
+    seconds = float(container.get("duration") or video.get("duration") or 0)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("Missing video duration")
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    audio_index = next((i for i, s in enumerate(audio) if s.get("disposition", {}).get("default")), 0)
+    tracks = subtitles(path, streams, labels)
+    return Clip(path, signature, display_title(path, container, video), video, audio, seconds,
+                tracks, selected={0} if tracks else set(), audio_index=audio_index, transcode=transcode)
+
+
+def group_name(group):
+    return (group.get("displayTitle") or group.get("displayName") or group.get("title")
+            or group.get("name") or group["id"])
+
+
+@dataclass
+class Target:
+    kind: str
+    name: str
+    id: str
+    new: bool
+    season: int = 1
+    start: int = 1
+    year: int = field(default_factory=lambda: datetime.now().year)
+
+    @property
+    def series(self):
+        return self.kind == "anime"
+
+
+@dataclass
+class Job:
+    clip: Clip
+    key: str
+    item: dict
+
+
+def plan(catalog, target, clips):
+    """Validate the entire selection again against a fresh catalog before committing."""
+    if not clips:
+        raise ValueError("Select at least one video")
+    _, library, items = LIBRARIES[target.kind]
+    groups = catalog.get(library, [])
+    group = next((g for g in groups if g["id"] == target.id), None)
+    if target.new:
+        if group or any(group_name(g).casefold() == target.name.casefold() for g in groups):
+            raise ValueError("Name or ID already exists. Choose the existing group or rename.")
+        group = {}
+    elif not group or group_name(group) != target.name:
+        raise ValueError("Destination has changed. Reopen video-add.")
+    folder = (group.get("sourceTitle") or group.get("title") or target.name) if target.series else target.id
+    if not folder or folder in (".", "..") or re.search(r"[/\\\x00-\x1f]", folder):
+        raise ValueError("Unsafe destination folder. Use a name without slashes.")
+    existing = {str(i.get("number" if target.series else "id")) for i in group.get(items, [])}
+    used = set(existing)
+    keys = {unquote(urlsplit(i.get("videoPath", "")).path).strip("/").rpartition("/")[0]
+            for g in groups for i in g.get(items, [])}
+    jobs = []
+    for offset, clip in enumerate(clips):
+        title = clip.playback_title
+        number = target.start + offset
+        ident = str(number) if target.series else slug(title)
+        if not target.series and ident in used and ident not in existing:
+            # Repeated titles within a channel are common. Keep the display title intact.
+            ident += "-" + hashlib.sha256(bytes(clip.path)).hexdigest()[:10]
+        leaf = f"S{target.season:02}E{number:02}" if target.series else ident
+        key = f"{target.kind}/{folder}/{leaf}"
+        if ident in used or key in keys:
+            raise ValueError(f"Already in use: {leaf}. Change the title or starting number.")
+        used.add(ident)
+        keys.add(key)
+        prefix = "/" + quote(key, safe="/") + "/"
+        seconds = int(clip.duration)
+        item = dict(title=title, duration=f"{seconds // 60}:{seconds % 60:02}",
+                    quality=f"{clip.video['height']}p", videoPath=prefix + "video.mp4",
+                    thumbnailPath=prefix + "thumbnail.jpg",
+                    subtitles=[dict(lang=t.lang, label=t.label, path=prefix + t.lang + ".vtt",
+                                    default=i == 0) for i, t in enumerate(clip.chosen)])
+        if target.series:
+            item["number"] = number
+        else:
+            item["id"] = ident
+        jobs.append(Job(clip, key, item))
+    return jobs
+
+
+def append_jobs(catalog, target, jobs):
+    _, library, items = LIBRARIES[target.kind]
+    groups = catalog.setdefault(library, [])
+    if target.new:
+        group = {"id": target.id, "description": "", items: []}
+        if target.series:
+            poster = "/" + quote(jobs[0].key.rsplit("/", 1)[0]) + "/series-thumbnail.jpg"
+            group.update(title=target.name, sourceTitle=target.name, displayTitle=target.name,
+                         year=target.year, genre="TV series", posterPath=poster, backdropPath=poster)
+        else:
+            group.update(name=target.name, sourceName=target.name, displayName=target.name)
+        groups.append(group)
+    else:
+        group = next(g for g in groups if g["id"] == target.id)
+    group[items].extend(job.item for job in jobs)
+    if target.series:
+        group[items].sort(key=lambda item: int(item["number"]))
+    group["updatedAt"] = datetime.now(timezone.utc).isoformat()
+
+
+def ffmpeg(source, output, *args, seek=None):
+    input_options = [] if seek is None else ["-ss", str(seek)]
+    subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-stats",
+                    "-protocol_whitelist", "file", *input_options, "-i", str(source), *args, str(output)], check=True)
+    if not output.is_file() or not output.stat().st_size:
+        raise ValueError(f"Missing output: {output.name}")
+
+
+def encode(clip, destination):
+    opts = ["-map", f"0:{clip.video['index']}"]
+    if clip.audio:
+        audio = clip.audio[clip.audio_index]
+        opts += ["-map", f"0:{audio['index']}"]
+        if not clip.transcode and audio.get("codec_name") == "aac":
+            opts += ["-c:a", "copy"]
+        else:
+            opts += ["-c:a", "aac", "-b:a", "192k"]
+    if clip.copy_video:
+        opts += ["-c:v", "copy"]
+    else:
+        opts += ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
+                 "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
+    movie = destination / "video.mp4"
+    ffmpeg(clip.path, movie, *opts, "-map_metadata", "-1", "-metadata",
+           f"title={clip.playback_title}", "-movflags", "+faststart")
+    for track in clip.chosen:
+        out = destination / (track.lang + ".vtt")
+        ffmpeg(track.path or clip.path, out, "-map", "0:s:0" if track.path else f"0:{track.index}",
+               "-c:s", "webvtt")
+        if "-->" not in out.read_text(encoding="utf-8"):
+            raise ValueError(f"No cues found for {track.label}")
+    seek = min(clip.duration * .25, max(0, clip.duration - 1))
+    ffmpeg(movie, destination / "thumbnail.jpg", "-frames:v", "1", "-q:v", "2", seek=seek)
+
+
+def upload(directory, remote):
+    subprocess.run(["rclone", "copy", str(directory), remote, "--immutable", "--checksum", "-P"], check=True)
+    subprocess.run(["rclone", "check", str(directory), remote, "--one-way", "--size-only"], check=True)
+
+
+def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_media=False):
+    jobs = plan(get_catalog(), target, clips)
+    for job in jobs:
+        job.clip.check(root)
+        if keep_media:
+            final = media / job.key
+            if final.exists() or not final.resolve().is_relative_to(media.resolve()):
+                raise ValueError(f"Cannot keep media at {final}")
+    media.mkdir(parents=True, exist_ok=True)
+    for i, job in enumerate(jobs):
+        print(f"\n[{i + 1}/{len(jobs)}] {job.item['title']}  ->  {job.key}", flush=True)
+        with tempfile.TemporaryDirectory(dir=media, prefix=".video-batch-") as tmp:
+            directory = Path(tmp) / "files"
+            directory.mkdir()
+            job.clip.check(root)
+            encode(job.clip, directory)
+            job.clip.check(root)
+            upload(directory, remote.rstrip("/") + "/" + job.key)
+            if i == 0 and target.series and target.new:
+                poster = Path(tmp) / "poster"
+                poster.mkdir()
+                (poster / "series-thumbnail.jpg").hardlink_to(directory / "thumbnail.jpg")
+                upload(poster, remote.rstrip("/") + "/" + job.key.rsplit("/", 1)[0])
+            if keep_media:
+                final = media / job.key
+                if final.exists() or not final.resolve().is_relative_to(media.resolve()):
+                    raise ValueError(f"Cannot keep media at {final}")
+                final.parent.mkdir(parents=True, exist_ok=True)
+                directory.rename(final)
+    live = get_catalog()
+    if plan(live, target, clips) != jobs:
+        raise ValueError("The destination changed during upload. Catalog left unchanged.")
+    append_jobs(live, target, jobs)
+    save_catalog(live)
+    print(f"Published {len(jobs)} video(s) to {target.name}. Source files kept.")

@@ -1,0 +1,221 @@
+import copy
+import curses as c
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.insert(0, str(TOOLS))
+import video_batch as batch
+from video_picker import Picker
+
+MEDIA = {
+    "format": {"duration": "123.45", "tags": {"TITLE": "Display title"}},
+    "streams": [
+        {"index": 0, "codec_type": "video", "disposition": {"attached_pic": 1}},
+        {"index": 1, "codec_type": "video", "height": 720,
+         "codec_name": "h264", "pix_fmt": "yuv420p"},
+        {"index": 2, "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle"},
+        {"index": 3, "codec_type": "subtitle", "codec_name": "ass", "tags": {"language": "eng"}},
+        {"index": 4, "codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}},
+    ],
+}
+
+
+class BatchTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.paths = [self.root / f"part-{n}.mkv" for n in (2, 10)]
+        for path in self.paths:
+            path.touch()
+        self.series = batch.Target("anime", "A & B", "a-b", True)
+        self.channel = batch.Target("youtube", "Channel", "channel", True)
+        with patch.object(batch, "probe", return_value=MEDIA):
+            self.clips = [batch.inspect(p, {}) for p in self.paths]
+
+    def test_metadata_sidecars_and_first_usable_track(self):
+        a, b = self.clips
+        self.assertEqual(a.title, "Display title")
+        self.assertEqual(a.video["index"], 1)
+        self.assertEqual([s.index for s in a.chosen], [3])
+        a.selected.add(1)
+        self.assertEqual([s.lang for s in a.chosen], ["en", "en-x-2"])
+        self.assertEqual(b.selected, {0})
+        b.path.with_suffix(".info.json").write_text('{"title":"Saved title"}')
+        b.path.with_suffix(".vi.srt").touch()
+        data = copy.deepcopy(MEDIA)
+        data["format"].pop("tags")
+        data["streams"] = data["streams"][:2]
+        with patch.object(batch, "probe", return_value=data):
+            b = batch.inspect(b.path, {})
+            self.assertEqual(b.title, "Saved title")
+            self.assertEqual(b.chosen[0].lang, "vi")
+            a = batch.inspect(a.path, {})
+            self.assertEqual(a.title, "part-2")
+            self.assertEqual(a.selected, set())
+
+    def test_title_priority_and_filename_fallback(self):
+        source = self.root / "Hà Nội - 第2話 [1080p].v2.mkv"
+        source.touch()
+        sidecar = source.with_suffix(".info.json")
+        sidecar.write_text('{"title":"Saved title"}')
+        video = {"tags": {"TITLE": "Track title"}}
+        self.assertEqual(batch.display_title(source, MEDIA["format"], video), "Display title")
+        self.assertEqual(batch.display_title(source, {}, video), "Saved title")
+        sidecar.write_text("invalid")
+        self.assertEqual(batch.display_title(source, {}, video), "Track title")
+        data = copy.deepcopy(MEDIA)
+        data["format"]["tags"]["TITLE"] = "  "
+        with patch.object(batch, "probe", return_value=data):
+            clip = batch.inspect(source, {})
+        for target in (self.series, self.channel):
+            for override, expected in (("", source.stem), ("Custom", "Custom"), ("  ", source.stem)):
+                clip.override = override
+                job = batch.plan({}, target, [self.clips[0], clip])[1]
+                self.assertEqual(job.item["title"], expected)
+                self.assertEqual(clip.title, source.stem)
+
+    def test_rename_keeps_storage_path_and_rejects_episode_collisions(self):
+        self.series.new = False
+        group = dict(id="a-b", displayTitle="A & B", sourceTitle="Old Name", episodes=[dict(number=1)])
+        catalog = dict(VIDEO_SERIES=[group])
+        with self.assertRaises(ValueError):
+            batch.plan(catalog, self.series, self.clips)
+        self.series.start = 2
+        self.clips[0].override = "Custom"
+        self.clips[0].selected = {1}
+        self.clips[1].selected.clear()
+        jobs = batch.plan(catalog, self.series, self.clips)
+        self.assertEqual(jobs[0].item["videoPath"], "/anime/Old%20Name/S01E02/video.mp4")
+        self.assertEqual(jobs[0].item["title"], "Custom")
+        self.assertTrue(jobs[0].item["subtitles"][0]["default"])
+        self.assertEqual(jobs[1].item["subtitles"], [])
+
+    def test_changed_source_stops_before_processing(self):
+        self.paths[1].write_bytes(b"changed")
+        with patch.object(batch, "encode") as encode, self.assertRaises(ValueError):
+            batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote", dict, Mock())
+        encode.assert_not_called()
+
+    def test_partial_failure_and_concurrent_edit(self):
+        save = Mock()
+        args = self.channel, self.clips, self.root, self.root/"out", "remote"
+        with patch.object(batch, "encode"), patch.object(batch, "upload") as upload:
+            upload.side_effect = [None, OSError("verification failed")]
+            with self.assertRaises(OSError):
+                batch.publish(*args, dict, save)
+            upload.side_effect = None
+            conflict = {"YOUTUBE_CHANNELS": [{"id": "channel", "name": "Channel", "videos": []}]}
+            with self.assertRaises(ValueError):
+                batch.publish(*args, Mock(side_effect=[{}, conflict]), save)
+            save.assert_not_called()
+            batch.publish(*args, Mock(side_effect=[{}, {"other": 42}]), save)
+        save.assert_called_once()
+        catalog = save.call_args.args[0]
+        self.assertEqual(catalog["other"], 42)
+        videos = catalog["YOUTUBE_CHANNELS"][0]["videos"]
+        self.assertEqual(len(videos), 2)
+        self.assertNotEqual(videos[0]["id"], videos[1]["id"])
+        self.assertTrue(all(p.exists() for p in self.paths))
+
+    def picker(self, keys, width=90):
+        screen = Mock()
+        screen.getmaxyx.return_value = (20, width)
+        screen.get_wch.side_effect = keys
+        with patch.object(c, "has_colors", return_value=False), patch.object(c, "curs_set"), patch.object(c, "set_escdelay"):
+            picker = Picker(screen, self.root, {}, False, False)
+        picker.target = self.channel
+        return picker
+
+    def test_browser_keeps_selections_across_folders_and_back(self):
+        folder = self.root / "folder"
+        folder.mkdir()
+        nested = folder / "another.mp4"
+        nested.touch()
+        (self.root / "unrelated.txt").touch()
+        (self.root / "outside").symlink_to(self.root.parent)
+        keys = [c.KEY_DOWN, " ", c.KEY_RIGHT, "\n", *"Edited", "\n", c.KEY_DOWN, " ",
+                c.KEY_LEFT, c.KEY_LEFT, c.KEY_UP, "\n", " ", c.KEY_LEFT, "b", c.KEY_END, "\n"]
+        for width in (48, 96):
+            picker = self.picker(keys, width)
+            with patch.object(batch, "probe", return_value=MEDIA):
+                self.assertTrue(picker.browse())
+            self.assertEqual(picker.path, self.root)
+            self.assertEqual(picker.order(), [nested, self.paths[0]])
+            self.assertEqual(picker.cache[self.paths[0]].override, "Edited")
+            self.assertEqual(picker.cache[self.paths[0]].selected, set())
+            self.assertEqual(picker.cache[nested].selected, {0})
+            entries = picker.entries(self.root)
+            self.assertIn(("other", self.root / "unrelated.txt"), entries)
+            self.assertIn(("other", self.root / "outside"), entries)
+            self.assertEqual(entries[-1], ("continue", None))
+
+    def test_only_b_steps_back(self):
+        ignored = [c.KEY_LEFT, c.KEY_LEFT, c.KEY_BACKSPACE, "\x7f", "\b", "\x1b", "q"]
+        picker = self.picker([*ignored, "\n", "b", *ignored, "B"])
+        self.assertEqual(picker.menu("Choose", ["One"]), 0)
+        self.assertIsNone(picker.menu("Choose", ["One"]))
+        self.assertFalse(picker.browse())
+        self.assertFalse(list(picker.screen.get_wch.side_effect))
+
+    def test_left_and_b_in_title_are_text_editing_keys(self):
+        picker = self.picker([" ", c.KEY_RIGHT, "\n", "B", "y", c.KEY_LEFT, "b", "\n",
+                              c.KEY_LEFT, c.KEY_LEFT, c.KEY_END, "\n"])
+        with patch.object(batch, "probe", return_value=MEDIA):
+            self.assertTrue(picker.browse())
+        self.assertEqual(picker.cache[self.paths[0]].override, "Bby")
+
+    def test_review_requires_explicit_confirmation(self):
+        keys = [c.KEY_END, "\n", "\n", c.KEY_LEFT, "\x1b", "b", c.KEY_END, "\n", *"PUBLISH", "\n"]
+        picker = self.picker(keys)
+        with patch.object(batch, "probe", return_value=MEDIA):
+            picker.select(self.paths[0])
+        self.assertFalse(picker.review({}))
+        self.assertTrue(picker.review({}))
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "ffprobe", "rclone")), "media tools unavailable")
+    def test_media_pipeline_with_local_rclone(self):
+        srt = self.paths[0].with_suffix(".vi.srt")
+        srt.write_text("1\n00:00:00,000 --> 00:00:00,700\nTest\n")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+                        "color=s=160x120:d=1", "-i", str(srt), "-c:v", "libx264",
+                        "-c:s", "srt", "-metadata", "title=A real title", str(self.paths[0])], check=True)
+        clip = batch.inspect(self.paths[0], {})
+        self.assertEqual(len(clip.tracks), 2)
+        clip.selected = {1}
+        save = Mock()
+        remote = self.root / "remote"
+        out = self.root / "out"
+        out.mkdir()
+        (out / "unrelated").touch()
+        batch.publish(self.series, [clip], self.root, out, str(remote), dict, save)
+        episode = remote / "anime" / "A & B" / "S01E01"
+        self.assertEqual({p.name for p in episode.iterdir()}, {"video.mp4", "thumbnail.jpg", "vi.vtt"})
+        self.assertIn("Test", (episode / "vi.vtt").read_text())
+        self.assertTrue((episode.parent / "series-thumbnail.jpg").is_file())
+        self.assertFalse((remote / "unrelated").exists())
+        self.assertTrue(clip.path.is_file())
+        self.assertTrue(srt.is_file())
+        self.assertEqual(save.call_args.args[0]["VIDEO_SERIES"][0]["episodes"][0]["title"], "A real title")
+        metadata = batch.probe(episode / "video.mp4")["format"]
+        self.assertEqual(batch.tag(metadata, "title"), "A real title")
+        clip.override = "Bản đặc biệt · 第2話"
+        clip.transcode = True
+        batch.publish(self.channel, [clip], self.root, out, str(remote), dict, save)
+        video = save.call_args.args[0]["YOUTUBE_CHANNELS"][0]["videos"][0]
+        exported = remote / video["videoPath"].lstrip("/")
+        self.assertEqual(video["title"], clip.override)
+        self.assertEqual(batch.tag(batch.probe(exported)["format"], "title"), clip.override)
+        self.assertEqual(batch.tag(batch.probe(clip.path)["format"], "title"), "A real title")
+
+    def test_offline_mode_rejects_legacy_publication_flags(self):
+        for flag in ("--legacy", "--init-appwrite", "--add-subtitle", "--series-thumbnail"):
+            result = subprocess.run([sys.executable, TOOLS/"video-add", "--preview", flag],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
