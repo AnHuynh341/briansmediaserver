@@ -49,6 +49,8 @@ The input extension alone never triggers a video encode. For instance, an MKV wi
 
 ## Publication and recovery
 
+After confirmation, each video's FFmpeg step uses one terminal line. The bar tracks processed video time and shows speed and estimated time remaining when space permits. It reaches 100% after FFmpeg finishes and the MP4 exists with nonzero size. Subtitles and thumbnails run quietly. R2 upload and verification follow separately. Redirected output omits live redraws, and FFmpeg errors remain visible.
+
 The picker copies compatible H.264 8-bit 4:2:0 video and AAC audio, converting other inputs as needed. Use `--transcode` to start with forced encoding. Custom series images use versioned JPEG filenames so updating a cover preserves the previous R2 object. Each video is staged separately under `VIDEO_MEDIA_ROOT`. The picker keeps all originals, removes temporary files and retains finished local episode folders only with `--keep-media`.
 
 Only the planned objects go to R2. The tool uses immutable rclone copies and verifies sizes before saving one catalog update. It rereads the catalog and checks the destination again before saving. Appwrite uses one shared JSON row. Avoid simultaneous publication by the download worker or admin edits during the final save.
