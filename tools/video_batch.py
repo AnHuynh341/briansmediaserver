@@ -68,7 +68,7 @@ def display_title(source, container, video):
                     title = clean(data.get("title"))
         except (OSError, ValueError):
             pass
-    return title or tag(video, "title")
+    return title or tag(video, "title") or clean(source.stem) or clean(source.name)
 
 
 @dataclass
@@ -128,6 +128,10 @@ class Clip:
     transcode: bool = False
 
     @property
+    def playback_title(self):
+        return self.override.strip() or self.title
+
+    @property
     def copy_video(self):
         return (not self.transcode and self.video.get("codec_name") == "h264"
                 and self.video.get("pix_fmt") in {"yuv420p", "yuvj420p"}
@@ -183,10 +187,6 @@ class Target:
     def series(self):
         return self.kind == "anime"
 
-    def default(self, clip, offset):
-        fallback = f"Episode {self.start + offset}" if self.series else f"Video {self.start + offset}"
-        return clip.title or fallback
-
 
 @dataclass
 class Job:
@@ -217,7 +217,7 @@ def plan(catalog, target, clips):
             for g in groups for i in g.get(items, [])}
     jobs = []
     for offset, clip in enumerate(clips):
-        title = clip.override.strip() or target.default(clip, offset)
+        title = clip.playback_title
         number = target.start + offset
         ident = str(number) if target.series else slug(title)
         if not target.series and ident in used and ident not in existing:
@@ -287,7 +287,8 @@ def encode(clip, destination):
         opts += ["-c:v", "libx264", "-crf", "20", "-pix_fmt", "yuv420p",
                  "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]
     movie = destination / "video.mp4"
-    ffmpeg(clip.path, movie, *opts, "-map_metadata", "-1", "-movflags", "+faststart")
+    ffmpeg(clip.path, movie, *opts, "-map_metadata", "-1", "-metadata",
+           f"title={clip.playback_title}", "-movflags", "+faststart")
     for track in clip.chosen:
         out = destination / (track.lang + ".vtt")
         ffmpeg(track.path or clip.path, out, "-map", "0:s:0" if track.path else f"0:{track.index}",

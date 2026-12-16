@@ -57,8 +57,29 @@ class BatchTests(unittest.TestCase):
             self.assertEqual(b.title, "Saved title")
             self.assertEqual(b.chosen[0].lang, "vi")
             a = batch.inspect(a.path, {})
-            self.assertEqual(self.series.default(a, 1), "Episode 2")
+            self.assertEqual(a.title, "part-2")
             self.assertEqual(a.selected, set())
+
+    def test_title_priority_and_filename_fallback(self):
+        source = self.root / "Hà Nội - 第2話 [1080p].v2.mkv"
+        source.touch()
+        sidecar = source.with_suffix(".info.json")
+        sidecar.write_text('{"title":"Saved title"}')
+        video = {"tags": {"TITLE": "Track title"}}
+        self.assertEqual(batch.display_title(source, MEDIA["format"], video), "Display title")
+        self.assertEqual(batch.display_title(source, {}, video), "Saved title")
+        sidecar.write_text("invalid")
+        self.assertEqual(batch.display_title(source, {}, video), "Track title")
+        data = copy.deepcopy(MEDIA)
+        data["format"]["tags"]["TITLE"] = "  "
+        with patch.object(batch, "probe", return_value=data):
+            clip = batch.inspect(source, {})
+        for target in (self.series, self.channel):
+            for override, expected in (("", source.stem), ("Custom", "Custom"), ("  ", source.stem)):
+                clip.override = override
+                job = batch.plan({}, target, [self.clips[0], clip])[1]
+                self.assertEqual(job.item["title"], expected)
+                self.assertEqual(clip.title, source.stem)
 
     def test_rename_keeps_storage_path_and_rejects_episode_collisions(self):
         self.series.new = False
@@ -182,6 +203,16 @@ class BatchTests(unittest.TestCase):
         self.assertTrue(clip.path.is_file())
         self.assertTrue(srt.is_file())
         self.assertEqual(save.call_args.args[0]["VIDEO_SERIES"][0]["episodes"][0]["title"], "A real title")
+        metadata = batch.probe(episode / "video.mp4")["format"]
+        self.assertEqual(batch.tag(metadata, "title"), "A real title")
+        clip.override = "Bản đặc biệt · 第2話"
+        clip.transcode = True
+        batch.publish(self.channel, [clip], self.root, out, str(remote), dict, save)
+        video = save.call_args.args[0]["YOUTUBE_CHANNELS"][0]["videos"][0]
+        exported = remote / video["videoPath"].lstrip("/")
+        self.assertEqual(video["title"], clip.override)
+        self.assertEqual(batch.tag(batch.probe(exported)["format"], "title"), clip.override)
+        self.assertEqual(batch.tag(batch.probe(clip.path)["format"], "title"), "A real title")
 
     def test_offline_mode_rejects_legacy_publication_flags(self):
         for flag in ("--legacy", "--init-appwrite", "--add-subtitle", "--series-thumbnail"):

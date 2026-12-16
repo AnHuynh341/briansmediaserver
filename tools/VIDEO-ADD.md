@@ -2,21 +2,21 @@
 
 Run `tools/video-add` in an interactive SSH terminal. Python 3.10+ with curses and ffprobe are enough to preview. Publishing also needs FFmpeg with libx264 and AAC, rclone, and the existing `~/.config/w41it/video-add.env`. Keep `video_batch.py` and `video_picker.py` beside the executable. The picker works independently of the installed anime-add and youtube-add scripts.
 
-## Try it alongside an installed version
+## Install or update from main
 
-From the media repository, use a separate directory for the three files. This example reads the feature branch without switching your checkout. After merge, fetch main instead.
+Run these commands from the media repository on the VPS. They update the three picker files without switching branches or modifying your checkout. The final command creates the user-level launcher and makes a numbered backup if a previous launcher exists there.
 
 ```bash
-git fetch origin feature/video-add-batch-picker &&
-mkdir -p "$HOME/.local/share/video-add-batch" &&
+git fetch origin main &&
+mkdir -p "$HOME/.local/share/video-add-batch" "$HOME/.local/bin" &&
 git archive FETCH_HEAD tools/video-add tools/video_batch.py tools/video_picker.py |
   tar -x --strip-components=1 -C "$HOME/.local/share/video-add-batch" &&
-"$HOME/.local/share/video-add-batch/video-add" --preview
+ln -sT --backup=numbered "$HOME/.local/share/video-add-batch/video-add" "$HOME/.local/bin/video-add"
 ```
 
-Preview uses a blank catalog. Choose a new TV series or channel to try the controls. It performs no uploads, Appwrite requests or source cleanup.
+Run `type -a video-add` to check which version your shell picks. If needed, put `$HOME/.local/bin` first in PATH or run `~/.local/bin/video-add` directly. The installed script reads the same environment file as before.
 
-Run `~/.local/share/video-add-batch/video-add` to use the live catalog. For a temporary shortcut, run `alias video-add="$HOME/.local/share/video-add-batch/video-add"` in the current shell. Run `unalias video-add` to remove that shortcut if you did not have an alias previously.
+Use `video-add --preview` to try the controls with a blank catalog. Preview performs no uploads, Appwrite requests or source cleanup. Run `video-add` for the live catalog.
 
 ## Prepare a batch
 
@@ -28,7 +28,9 @@ Use **B** (lowercase or uppercase) to go back one step. Left, Esc, Backspace and
 4. End jumps to **Continue**. Press Enter to review the natural path order, titles, subtitles and episode numbers. Enter on a video goes back to that file. B returns to the list. For TV series, adjust season and first episode here. Episode numbers must remain unique across the series because the site identifies episodes by number.
 5. End jumps to the last action. Enter opens confirmation. Only typing `PUBLISH` and pressing Enter starts processing. Ctrl-C exits. Selections are kept in memory for this session.
 
-Titles use the container title, matching yt-dlp `.info.json` title, then video stream title. Untagged videos fall back to Episode N or Video N. The override changes only the catalog title. Embedded text subtitles appear first, followed by matching SRT, VTT, ASS or SSA files such as `episode.vi.srt`. Only the first usable track starts checked. Uncheck every track for no subtitles. Bitmap subtitles require separate OCR. The first checked track becomes the playback default.
+The default name comes from the embedded container title, matching yt-dlp `.info.json` title, or video stream title, in that order. When none is available, `Pilot [1080p].mkv` becomes `Pilot [1080p]`. A nonblank override takes priority. The reviewed title is saved in both the site catalog and the exported MP4 metadata. The original file stays untouched.
+
+Embedded text subtitles appear first, followed by matching SRT, VTT, ASS or SSA files such as `episode.vi.srt`. Only the first usable track starts checked. Uncheck every track for no subtitles. Bitmap subtitles require separate OCR. The first checked track becomes the playback default.
 
 ## Publication and recovery
 

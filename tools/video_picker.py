@@ -209,8 +209,7 @@ class Picker:
     def order(self):
         return sorted(self.selected, key=lambda p: (batch.natural(p), str(p)))
 
-    def panel(self, x, clip, offset, focus):
-        target = self.target
+    def panel(self, x, clip, focus):
         if not clip:
             self.put(4, x, "Video details", self.accent)
             self.put(6, x, "Select a video with Space.")
@@ -222,7 +221,7 @@ class Picker:
         self.put(3, x, f"{clip.video['height']}p   ·   {int(clip.duration)//60}:{int(clip.duration)%60:02d}"
                  f"   ·   {clip.video.get('codec_name', '')}", self.accent)
         self.put(4, x, "Default display name", DIM)
-        self.put(5, x, target.default(clip, offset), BOLD)
+        self.put(5, x, clip.title, BOLD)
         self.put(6, x, f" Override  [ {clip.override} ] ", ACTIVE if focus == 0 else 0)
         self.put(8, x, f"Subtitles ({len(clip.tracks)}) · first checked plays", self.accent)
         count = len(clip.tracks)
@@ -248,11 +247,11 @@ class Picker:
         while True:
             self.index = min(self.index, len(entries)-1)
             kind, path = entries[self.index]
-            ordered = self.order()
+            count = len(self.selected)
             clip = self.cache[path] if path in self.selected else None
             help_text = ("↑↓ Move  Enter Edit/toggle  ← Files  B Back" if focus >= 0 else
                          "Space Select  → Edit  End Continue  B Back")
-            self.frame(f"{len(ordered)} selected  ·  {self.target.name}", help_text)
+            self.frame(f"{count} selected  ·  {self.target.name}", help_text)
             self.put(1, 1, str(self.path), DIM)
             split = self.w // 2 if self.w >= 74 else 0
             if split or focus < 0:
@@ -261,7 +260,7 @@ class Picker:
                 for y, i in enumerate(window(self.index, len(entries), self.rows), 4):
                     typ, p = entries[i]
                     if typ == "continue":
-                        text = f"  Continue  →  ({len(ordered)})  "
+                        text = f"  Continue  →  ({count})  "
                     elif typ == "up":
                         text = "  ../"
                     elif typ == "dir":
@@ -273,7 +272,7 @@ class Picker:
                     style = DIM if typ == "other" else self.accent if typ in ("dir", "continue") else 0
                     self.put(y, 1, text, ACTIVE if i == self.index and focus < 0 else style, width)
             if split or focus >= 0:
-                fields = self.panel(split + 1, clip, ordered.index(path) if clip else 0, focus)
+                fields = self.panel(split + 1, clip, focus)
             if not self.message and path:
                 self.put(self.h-2, 1, path.name, DIM)
             key = self.key()
@@ -330,7 +329,7 @@ class Picker:
                         else:
                             self.select(path)
                     elif kind == "continue" and key in ENTER:
-                        if ordered:
+                        if count:
                             return True
                         self.message = "Select at least one video."
                     elif kind == "other":
@@ -355,7 +354,7 @@ class Picker:
                 jobs, error = [], str(exc)
             labels = [f"{key}   {getattr(target, attr)}" for key, attr in settings]
             for i, clip in enumerate(clips):
-                title = clip.override or target.default(clip, i)
+                title = clip.playback_title
                 prefix = f"E{target.start+i:02}" if target.series else f"{i+1}."
                 labels.append(f"{prefix}   {title}    ·   {len(clip.selected)} subs")
             labels.append("Finish preview" if self.preview else f"Publish {len(clips)} video(s)  →")
