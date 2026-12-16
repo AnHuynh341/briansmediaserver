@@ -102,7 +102,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     const script = document.createElement('script');
-    script.src = 'video-catalog.js?v=live-queue-20261214-2';
+    script.src = 'video-catalog.js?v=tv-series-20261216-1';
     script.dataset.w41itVideoCatalog = 'true';
     script.async = false;
     document.body.appendChild(script);
@@ -120,7 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (document.querySelector('script[data-w41it-admin-polish]')) return;
 
         const polish = document.createElement('script');
-        polish.src = 'admin-polish.js?v=r2-delete-20260923-1';
+        polish.src = 'admin-polish.js?v=tv-series-20261216-1';
         polish.dataset.w41itAdminPolish = 'true';
         polish.async = false;
 
