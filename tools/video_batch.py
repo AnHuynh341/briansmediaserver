@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -265,10 +265,8 @@ class Job:
     item: dict
 
 
-def plan(catalog, target, clips):
-    """Validate the entire selection again against a fresh catalog before committing."""
-    if not clips:
-        raise ValueError("Select at least one video")
+def destination(catalog, target):
+    """Resolve the storage folder and occupied IDs and paths in this catalog snapshot."""
     _, library, items = LIBRARIES[target.kind]
     groups = catalog.get(library, [])
     group = next((g for g in groups if g["id"] == target.id), None)
@@ -278,17 +276,30 @@ def plan(catalog, target, clips):
         group = {}
     elif not group or group_name(group) != target.name:
         raise ValueError("Destination has changed. Reopen video-add.")
-    if isinstance(target.cover, Path) and target.cover not in {clip.path for clip in clips}:
-        raise ValueError("The cover episode was removed. Choose a series cover again.")
     if isinstance(target.cover, str) and target.cover not in target.published_covers(catalog):
         raise ValueError("The selected episode artwork has changed. Choose a series cover again.")
     folder = (group.get("sourceTitle") or group.get("title") or target.name) if target.series else target.id
     if not folder or folder in (".", "..") or re.search(r"[/\\\x00-\x1f]", folder):
         raise ValueError("Unsafe destination folder. Use a name without slashes.")
     existing = {str(i.get("number" if target.series else "id")) for i in group.get(items, [])}
-    used = set(existing)
     keys = {unquote(urlsplit(i.get("videoPath", "")).path).strip("/").rpartition("/")[0]
             for g in groups for i in g.get(items, [])}
+    return folder, existing, keys
+
+
+def check_available(ident, key, used, keys):
+    if ident in used or key in keys:
+        raise ValueError(f"Already in use: {key.rsplit('/', 1)[-1]}. Change the title or starting number.")
+
+
+def plan(catalog, target, clips):
+    """Assign stable paths for the entire batch before processing any files."""
+    if not clips:
+        raise ValueError("Select at least one video")
+    if isinstance(target.cover, Path) and target.cover not in {clip.path for clip in clips}:
+        raise ValueError("The cover episode was removed. Choose a series cover again.")
+    folder, existing, keys = destination(catalog, target)
+    used = set(existing)
     jobs = []
     for offset, clip in enumerate(clips):
         title = clip.playback_title
@@ -299,8 +310,7 @@ def plan(catalog, target, clips):
             ident += "-" + hashlib.sha256(bytes(clip.path)).hexdigest()[:10]
         leaf = f"S{target.season:02}E{number:02}" if target.series else ident
         key = f"{target.kind}/{folder}/{leaf}"
-        if ident in used or key in keys:
-            raise ValueError(f"Already in use: {leaf}. Change the title or starting number.")
+        check_available(ident, key, used, keys)
         used.add(ident)
         keys.add(key)
         prefix = "/" + quote(key, safe="/") + "/"
@@ -466,6 +476,24 @@ def upload(directory, remote):
     subprocess.run(["rclone", "check", str(directory), remote, "--one-way", "--size-only"], check=True)
 
 
+def publish_job(target, job, first, uploaded_cover, get_catalog, save_catalog):
+    # Only reference artwork that has already passed verification. Apply a custom
+    # cover once, or switch to a queued episode when that episode is published.
+    cover = target.cover if first else None
+    if isinstance(target.cover, Path):
+        cover = job.clip.path if (first and target.new) or job.clip.path == target.cover else None
+    current = replace(target, new=first and target.new, cover=cover)
+    live = get_catalog()
+    folder, used, keys = destination(live, current)
+    if job.key.rsplit("/", 1)[0] != f"{current.kind}/{folder}":
+        raise ValueError("The destination folder changed during upload.")
+    # Re-planning a single clip could lose the suffix assigned to repeated titles.
+    ident = str(job.item["number" if current.series else "id"])
+    check_available(ident, job.key, used, keys)
+    append_jobs(live, current, [job], uploaded_cover)
+    save_catalog(live)
+
+
 def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_media=False):
     jobs = plan(get_catalog(), target, clips)
     uploaded_cover = None
@@ -512,9 +540,11 @@ def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_
                     raise ValueError(f"Cannot keep media at {final}")
                 final.parent.mkdir(parents=True, exist_ok=True)
                 directory.rename(final)
-    live = get_catalog()
-    if plan(live, target, clips) != jobs:
-        raise ValueError("The destination changed during upload. Catalog left unchanged.")
-    append_jobs(live, target, jobs, uploaded_cover)
-    save_catalog(live)
+            try:
+                publish_job(target, job, i == 0, uploaded_cover, get_catalog, save_catalog)
+            except (Exception, SystemExit, KeyboardInterrupt):
+                print(f"R2 verified {job.key}, but publication was not confirmed. "
+                      "Check the site catalog before retrying.", file=sys.stderr, flush=True)
+                raise
+            print(f"[{i + 1}/{len(jobs)}] Published · {job.item['title']}", flush=True)
     print(f"Published {len(jobs)} video(s) to {target.name}. Source files kept.")

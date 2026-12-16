@@ -517,7 +517,7 @@ class Picker:
                 self.put(self.h-3, 1, f"{len(clips)} video(s)  ·  {tracks} subtitle track(s)")
                 if not self.message and not error:
                     self.put(self.h-2, 1, "Preview only · no uploads" if self.preview else
-                             "Enter starts upload to R2 and updates catalog", self.accent)
+                             "Enter · Publish each video after verification", self.accent)
             if error:
                 self.put(self.h-2, 1, error, BOLD)
             key = self.key()

@@ -181,26 +181,91 @@ class BatchTests(unittest.TestCase):
             batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote", dict, Mock())
         encode.assert_not_called()
 
-    def test_partial_failure_and_concurrent_edit(self):
+    def test_publish_before_next_encode_and_preserve_unrelated_edits(self):
+        catalog = {}
+        events = []
+
+        def save(snapshot):
+            events.append("save")
+            if catalog:
+                self.assertEqual(snapshot["other"], 42)
+            catalog.update(snapshot)
+            catalog["other"] = 42
+
+        jobs = batch.plan({}, self.channel, self.clips)
+        with patch.object(batch, "encode", side_effect=lambda *_: events.append("encode")), \
+                patch.object(batch, "upload", side_effect=lambda *_: events.append("verified")):
+            batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote",
+                          lambda: copy.deepcopy(catalog), save)
+        self.assertEqual(events, ["encode", "verified", "save"] * 2)
+        self.assertEqual(len(catalog["YOUTUBE_CHANNELS"]), 1)
+        videos = catalog["YOUTUBE_CHANNELS"][0]["videos"]
+        self.assertEqual(videos, [j.item for j in jobs])
+        self.assertNotEqual(videos[0]["id"], videos[1]["id"])
+        self.assertTrue(all(p.exists() for p in self.paths))
+
+    def test_second_verification_failure_keeps_first_publication(self):
         save = Mock()
-        args = self.channel, self.clips, self.root, self.root/"out", "remote"
         with patch.object(batch, "encode"), patch.object(batch, "upload") as upload:
             upload.side_effect = [None, OSError("verification failed")]
             with self.assertRaises(OSError):
-                batch.publish(*args, dict, save)
-            upload.side_effect = None
-            conflict = {"YOUTUBE_CHANNELS": [{"id": "channel", "name": "Channel", "videos": []}]}
-            with self.assertRaises(ValueError):
-                batch.publish(*args, Mock(side_effect=[{}, conflict]), save)
-            save.assert_not_called()
-            batch.publish(*args, Mock(side_effect=[{}, {"other": 42}]), save)
+                batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote", dict, save)
         save.assert_called_once()
-        catalog = save.call_args.args[0]
-        self.assertEqual(catalog["other"], 42)
-        videos = catalog["YOUTUBE_CHANNELS"][0]["videos"]
-        self.assertEqual(len(videos), 2)
-        self.assertNotEqual(videos[0]["id"], videos[1]["id"])
-        self.assertTrue(all(p.exists() for p in self.paths))
+        videos = save.call_args.args[0]["YOUTUBE_CHANNELS"][0]["videos"]
+        self.assertEqual(videos, [batch.plan({}, self.channel, self.clips)[0].item])
+
+    def test_failed_catalog_save_stops_before_next_encode(self):
+        with patch.object(batch, "encode") as encode, patch.object(batch, "upload") as upload, \
+                patch.object(sys, "stderr", io.StringIO()) as output, self.assertRaises(SystemExit):
+            batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote",
+                          dict, Mock(side_effect=SystemExit(1)))
+        encode.assert_called_once()
+        upload.assert_called_once()
+        self.assertIn("R2 verified youtube/channel/display-title", output.getvalue())
+
+    def test_destination_created_during_upload_is_not_overwritten(self):
+        save = Mock()
+        conflict = {"YOUTUBE_CHANNELS": [{"id": "channel", "name": "Channel", "videos": []}]}
+        with patch.object(batch, "encode"), patch.object(batch, "upload"), self.assertRaises(ValueError):
+            batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote",
+                          Mock(side_effect=[{}, conflict]), save)
+        save.assert_not_called()
+
+    def test_conflict_on_second_episode_keeps_first_save(self):
+        self.series.new = False
+        base = dict(id="a-b", title="A & B", episodes=[])
+        for change in (dict(sourceTitle="Moved"), dict(episodes=[dict(number=2)]),
+                       dict(episodes=[dict(number=8, videoPath="/anime/A%20%26%20B/S01E02/video.mp4")])):
+            with self.subTest(change=change):
+                catalog = {"VIDEO_SERIES": [copy.deepcopy(base)]}
+                def save(snapshot):
+                    catalog.update(copy.deepcopy(snapshot))
+                    catalog["VIDEO_SERIES"][0].update(change)
+
+                saved = Mock(side_effect=save)
+                with patch.object(batch, "encode"), patch.object(batch, "upload"), self.assertRaises(ValueError):
+                    batch.publish(self.series, self.clips, self.root, self.root/"out", "remote",
+                                  lambda: copy.deepcopy(catalog), saved)
+                saved.assert_called_once()
+                self.assertEqual(len(saved.call_args.args[0]["VIDEO_SERIES"][0]["episodes"]), 1)
+
+    def test_later_cover_is_only_used_after_that_episode_is_published(self):
+        self.series.cover = self.paths[1]
+        for new in (True, False):
+            self.series.new = new
+            self.series.start = 4
+            catalog = {} if new else {"VIDEO_SERIES": [
+                dict(id="a-b", title="A & B", episodes=[], posterPath="old", backdropPath="old")]}
+            saved = Mock(side_effect=catalog.update)
+            with patch.object(batch, "encode"), patch.object(batch, "upload"):
+                batch.publish(self.series, self.clips, self.root, self.root/"out", "remote",
+                              lambda: copy.deepcopy(catalog), saved)
+            first, last = [call.args[0]["VIDEO_SERIES"][0] for call in saved.call_args_list]
+            self.assertEqual([e["number"] for e in first["episodes"]], [4])
+            self.assertEqual([e["number"] for e in last["episodes"]], [4, 5])
+            for key in ("posterPath", "backdropPath"):
+                self.assertEqual(first[key], first["episodes"][0]["thumbnailPath"] if new else "old")
+                self.assertEqual(last[key], last["episodes"][1]["thumbnailPath"])
 
     def picker(self, keys, width=90):
         screen = Mock()
@@ -461,10 +526,13 @@ class BatchTests(unittest.TestCase):
         folder.mkdir(parents=True)
         old = folder / "series-thumbnail.jpg"
         old.write_bytes(b"original")
-        save = Mock()
+        save = Mock(side_effect=catalog.update)
         batch.publish(self.series, clips, self.root, self.root/"out", str(remote),
                       lambda: copy.deepcopy(catalog), save)
+        self.assertEqual(save.call_count, 2)
         saved = save.call_args.args[0]["VIDEO_SERIES"][0]
+        self.assertEqual(len(saved["episodes"]), 2)
+        self.assertEqual(saved["posterPath"], save.call_args_list[0].args[0]["VIDEO_SERIES"][0]["posterPath"])
         self.assertEqual(saved["posterPath"], saved["backdropPath"])
         self.assertEqual(dimensions(folder / Path(saved["posterPath"]).name), (100, 140))
         self.assertEqual(old.read_bytes(), b"original")
