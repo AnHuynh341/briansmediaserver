@@ -138,6 +138,18 @@ class Clip:
                 and "10" not in self.video.get("profile", ""))
 
     @property
+    def copy_audio(self):
+        return (bool(self.audio) and not self.transcode
+                and self.audio[self.audio_index].get("codec_name") == "aac")
+
+    @property
+    def action(self):
+        encode_audio = bool(self.audio) and not self.copy_audio
+        if not self.copy_video:
+            return "Encode both" if encode_audio else "Encode video"
+        return "Encode audio" if encode_audio else "Remux"
+
+    @property
     def chosen(self):
         return [self.tracks[i] for i in sorted(self.selected)]
 
@@ -277,7 +289,7 @@ def encode(clip, destination):
     if clip.audio:
         audio = clip.audio[clip.audio_index]
         opts += ["-map", f"0:{audio['index']}"]
-        if not clip.transcode and audio.get("codec_name") == "aac":
+        if clip.copy_audio:
             opts += ["-c:a", "copy"]
         else:
             opts += ["-c:a", "aac", "-b:a", "192k"]
@@ -314,7 +326,7 @@ def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_
                 raise ValueError(f"Cannot keep media at {final}")
     media.mkdir(parents=True, exist_ok=True)
     for i, job in enumerate(jobs):
-        print(f"\n[{i + 1}/{len(jobs)}] {job.item['title']}  ->  {job.key}", flush=True)
+        print(f"\n[{i + 1}/{len(jobs)}] {job.clip.action} · {job.item['title']}  ->  {job.key}", flush=True)
         with tempfile.TemporaryDirectory(dir=media, prefix=".video-batch-") as tmp:
             directory = Path(tmp) / "files"
             directory.mkdir()
