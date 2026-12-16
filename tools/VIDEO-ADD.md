@@ -32,6 +32,19 @@ The default name comes from the embedded container title, matching yt-dlp `.info
 
 Embedded text subtitles appear first, followed by matching SRT, VTT, ASS or SSA files such as `episode.vi.srt`. Only the first usable track starts checked. Uncheck every track for no subtitles. Bitmap subtitles require separate OCR. The first checked track becomes the playback default.
 
+## Check the encoding plan
+
+The MP4 row in the editor and each title in Review show the planned work. The video re-encode count includes **Encode video** and **Encode both**. Changing the selected audio stream or toggling forced encoding updates the plan.
+
+| Action | Video | Selected audio, if present |
+| --- | --- | --- |
+| Remux | Copy | Copy |
+| Encode audio | Copy | Convert to AAC |
+| Encode video | Convert to H.264 8-bit | Copy |
+| Encode both | Convert to H.264 8-bit | Convert to AAC |
+
+The input extension alone never triggers a video encode. For instance, an MKV with compatible H.264 video and AC3 audio shows **Encode audio**. Highlight a file in Review to see the source video codec, pixel format and planned video operation. Subtitles and thumbnail extraction are separate from this count.
+
 ## Publication and recovery
 
 The picker copies compatible H.264 8-bit 4:2:0 video and AAC audio, converting other inputs as needed. Use `--transcode` to start with forced encoding. New TV series use the first thumbnail for artwork. Each video is staged separately under `VIDEO_MEDIA_ROOT`. The picker keeps all originals, removes temporary files and retains finished local episode folders only with `--keep-media`.

@@ -179,6 +179,48 @@ class BatchTests(unittest.TestCase):
         self.assertFalse(picker.review({}))
         self.assertTrue(picker.review({}))
 
+    def test_processing_labels_match_ffmpeg_options(self):
+        clip = self.clips[0]
+        clip.audio = [dict(index=5, codec_name="aac"), dict(index=6, codec_name="ac3")]
+        for codec, pixels, track, force, label, video, audio in [
+            ("h264", "yuv420p", 0, False, "Remux", "copy", "copy"),
+            ("h264", "yuv420p", 1, False, "Encode audio", "copy", "aac"),
+            ("hevc", "yuv420p", 0, False, "Encode video", "libx264", "copy"),
+            ("h264", "yuv420p10le", 0, False, "Encode video", "libx264", "copy"),
+            ("vp9", "yuv420p", 1, False, "Encode both", "libx264", "aac"),
+            ("av1", "yuv420p", 1, False, "Encode both", "libx264", "aac"),
+            ("h264", "yuv420p", 0, True, "Encode both", "libx264", "aac"),
+        ]:
+            with self.subTest(codec=codec, track=track, force=force):
+                clip.video.update(codec_name=codec, pix_fmt=pixels)
+                clip.selected.clear()
+                clip.audio_index = track
+                clip.transcode = force
+                self.assertEqual(clip.action, label)
+                with patch.object(batch, "ffmpeg") as run:
+                    batch.encode(clip, self.root)
+                opts = run.call_args_list[0].args
+                self.assertEqual(opts[opts.index("-c:v")+1], video)
+                self.assertEqual(opts[opts.index("-c:a")+1], audio)
+        clip.audio = []
+        self.assertEqual(clip.action, "Encode video")
+        clip.transcode = False
+        self.assertEqual(clip.action, "Remux")
+
+    def test_review_shows_video_count_and_action_before_long_titles(self):
+        picker = self.picker(["b"], width=48)
+        first, second = self.clips
+        first.audio = [dict(index=5, codec_name="opus")]
+        first.override = "Long title " * 20
+        second.video = dict(second.video, codec_name="hevc")
+        picker.cache = {clip.path: clip for clip in self.clips}
+        picker.selected = set(picker.cache)
+        self.assertFalse(picker.review({}))
+        rendered = [call.args[2] for call in picker.screen.addstr.call_args_list]
+        self.assertTrue(any("Video re-encodes  1/2" in row for row in rendered))
+        self.assertTrue(any("Encode audio  Long title" in row for row in rendered))
+        self.assertTrue(any("Encode video  Display title" in row for row in rendered))
+
     @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "ffprobe", "rclone")), "media tools unavailable")
     def test_media_pipeline_with_local_rclone(self):
         srt = self.paths[0].with_suffix(".vi.srt")

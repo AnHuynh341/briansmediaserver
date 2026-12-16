@@ -235,10 +235,13 @@ class Picker:
         audio = "None"
         if clip.audio:
             stream = clip.audio[clip.audio_index]
-            audio = f"{clip.audio_index+1}/{len(clip.audio)}  {batch.tag(stream, 'language')} {batch.tag(stream, 'title')}"
+            codec = stream.get("codec_name", "?").upper()
+            conversion = "copy" if clip.copy_audio else "→ AAC"
+            audio = (f"{clip.audio_index+1}/{len(clip.audio)}  {codec} {conversion}  "
+                     f"{batch.tag(stream, 'language')} {batch.tag(stream, 'title')}")
         self.put(self.h-4, x, " Audio   " + audio, ACTIVE if focus == count+1 else 0)
-        video = "Force H.264 / AAC" if clip.transcode else ("Auto · copy H.264" if clip.copy_video else "Auto · encode H.264")
-        self.put(self.h-3, x, " MP4     " + video, ACTIVE if focus == count+2 else 0)
+        mode = "Forced" if clip.transcode else "Auto"
+        self.put(self.h-3, x, f" MP4     {mode} · {clip.action}", ACTIVE if focus == count+2 else 0)
         return count + 3
 
     def browse(self):
@@ -342,6 +345,7 @@ class Picker:
     def review(self, catalog):
         target = self.target
         clips = [self.cache[p] for p in self.order()]
+        encodes = sum(not clip.copy_video for clip in clips)
         settings = [("Season", "season"), ("First episode", "start")] if target.series else []
         if target.series and target.new:
             settings.append(("Year", "year"))
@@ -356,16 +360,25 @@ class Picker:
             for i, clip in enumerate(clips):
                 title = clip.playback_title
                 prefix = f"E{target.start+i:02}" if target.series else f"{i+1}."
-                labels.append(f"{prefix}   {title}    ·   {len(clip.selected)} subs")
+                labels.append(f"{prefix}  {clip.action:<12}  {title}    ·   {len(clip.selected)} subs")
             labels.append("Finish preview" if self.preview else f"Publish {len(clips)} video(s)  →")
             self.frame(f"Review  ·  {target.name}", "Enter Edit/choose   End Last   B Back")
-            self.put(1, 1, f"{batch.LIBRARIES[target.kind][0]}  ·  Originals kept", DIM)
+            self.put(1, 1, f"Video re-encodes  {encodes}/{len(clips)}  ·  Originals kept",
+                     self.accent if encodes else DIM)
+            self.put(2, 1, f"{batch.LIBRARIES[target.kind][0]}  ·  Remux = stream copy", DIM)
             for y, i in enumerate(window(index, len(labels), self.rows-1), 3):
                 self.put(y, 1, " " + labels[i] + " ", ACTIVE if i == index else 0)
             offset = index - len(settings)
             if 0 <= offset < len(clips):
-                self.put(self.h-4, 1, str(clips[offset].path), DIM)
-                self.put(self.h-3, 1, ", ".join(t.label for t in clips[offset].chosen) or "No subtitles")
+                clip = clips[offset]
+                self.put(self.h-4, 1, str(clip.path), DIM)
+                self.put(self.h-3, 1, ", ".join(t.label for t in clip.chosen) or "No subtitles")
+                if not self.message and not error:
+                    video = clip.video.get("codec_name", "?").upper()
+                    pixel_format = clip.video.get("pix_fmt", "?")
+                    action = "copy" if clip.copy_video else "→ H.264 8-bit"
+                    mode = "Forced" if clip.transcode else "Auto"
+                    self.put(self.h-2, 1, f"{mode} · {video} {pixel_format} {action}", self.accent)
             if error:
                 self.put(self.h-2, 1, error, BOLD)
             key = self.key()
