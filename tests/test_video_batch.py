@@ -1,5 +1,7 @@
 import copy
 import curses as c
+import io
+import os
 import shutil
 import subprocess
 import sys
@@ -12,6 +14,76 @@ TOOLS = Path(__file__).resolve().parents[1] / "tools"
 sys.path.insert(0, str(TOOLS))
 import video_batch as batch
 from video_picker import Picker
+
+
+class ProgressTests(unittest.TestCase):
+    def test_narrow_terminal_and_stable_bar_width(self):
+        for columns in (12, 32, 48, 80, 140):
+            lines = [batch.progress_line(0, 120, 0, columns),
+                     batch.progress_line(60, 120, 1.5, columns),
+                     batch.progress_line(125, 120, 0, columns),
+                     batch.progress_line(120, 120, 0, columns, done=True)]
+            self.assertTrue(all(len(line) < columns for line in lines))
+            self.assertEqual(len({line.index("]") for line in lines}), 1)
+            self.assertIn("50%", lines[1])
+            self.assertIn("99%", lines[2])
+            self.assertIn("100%", lines[-1])
+            if columns >= 48:
+                self.assertIn("ETA 00:00:40", lines[1])
+
+    def test_progress_only_redraws_on_complete_reports(self):
+        reports = """frame=10
+out_time_us=N/A
+speed=N/A
+progress=continue
+out_time_us=3000000
+speed=2x
+progress=continue
+out_time_ms=2000000
+progress=continue
+out_time_us=6000000
+progress=end"""
+        with patch.object(sys, "stdout", io.StringIO()) as stream, \
+                patch.object(shutil, "get_terminal_size", return_value=os.terminal_size((80, 24))):
+            batch.show_progress(reports.splitlines(), 6)
+        rendered = stream.getvalue()
+        self.assertEqual(rendered.count("\r"), 3)
+        self.assertEqual(rendered.count("50%"), 2)
+        self.assertNotIn("\n", rendered)
+        self.assertNotIn("100%", rendered)
+        self.assertNotIn("frame=", rendered)
+
+    def test_redirected_output_and_thumbnail_have_no_progress(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(subprocess, "run") as run:
+            path = Path(folder) / "sample"
+            path.write_bytes(b"sample")
+            with patch.object(sys, "stdout", io.StringIO()):
+                batch.ffmpeg(path, path, duration=120)
+            with patch.object(sys.stdout, "isatty", return_value=True):
+                batch.make_thumbnail(path, path)
+            self.assertEqual(run.call_count, 2)
+            for call in run.call_args_list:
+                self.assertIn("-nostats", call.args[0])
+                self.assertNotIn("-progress", call.args[0])
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg unavailable")
+    def test_one_completed_line_and_visible_failure(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(sys, "stdout", io.StringIO()) as out, \
+                patch.object(sys, "stderr", io.StringIO()) as err:
+            out.isatty = lambda: True
+            source = Path(folder) / "sample.mkv"
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                            "color=s=64x64:d=1", "-c:v", "ffv1", str(source)], check=True)
+            batch.ffmpeg(source, source.with_name("copy.mkv"), "-c", "copy", duration=1)
+            self.assertEqual(out.getvalue().count("\n"), 1)
+            self.assertEqual(out.getvalue().count("100%"), 1)
+            self.assertNotIn("frame=", out.getvalue() + err.getvalue())
+            with self.assertRaises(subprocess.CalledProcessError):
+                batch.ffmpeg(source, source.with_name("bad.mkv"), "-c:v", "bad_encoder", duration=1)
+            self.assertIn("bad_encoder", err.getvalue())
+            self.assertEqual(out.getvalue().count("100%"), 1)
+            self.assertTrue(out.getvalue().endswith("\n"))
+
 
 MEDIA = {
     "format": {"duration": "123.45", "tags": {"TITLE": "Display title"}},
