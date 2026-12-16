@@ -1039,7 +1039,7 @@ function renderVideoLibraryPortals() {
     if (meta) {
         meta.textContent = seriesCount > 0
             ? `${seriesCount} series • ${episodeCount} episode${episodeCount === 1 ? '' : 's'}`
-            : 'No anime added yet';
+            : 'No TV series added yet';
     }
 
     const youtubeCount = YOUTUBE_CHANNELS.reduce(
@@ -1130,7 +1130,7 @@ function renderVideoSeriesGrid() {
     if (VIDEO_SERIES.length === 0) {
         const empty = document.createElement('div');
         empty.style.cssText = 'grid-column:1/-1;padding:28px 4px;color:#8f9bad;font-size:.82rem;';
-        empty.textContent = 'No anime series have been added yet.';
+        empty.textContent = 'No TV series have been added yet.';
         grid.appendChild(empty);
     }
 }

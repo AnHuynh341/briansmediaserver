@@ -1447,7 +1447,7 @@
   .video-library-portal { min-height: 150px; border-radius: 11px; }
   .video-portal-copy { padding: 16px 14px; }
   .video-portal-copy strong {
-    font-size: clamp(1.75rem, 10vw, 2.7rem);
+    font-size: clamp(1.5rem, 7.8vw, 2.7rem);
     letter-spacing: -1.5px;
   }
   .video-portal-meta { font-size: 0.62rem; }

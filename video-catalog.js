@@ -188,7 +188,7 @@ async function loadVideoCatalogFromAppwrite({ quiet = false } = {}) {
         else videoCatalogLoadedFromAppwrite = true;
         if (!quiet) {
             setVideoCatalogAdminStatus(
-                `Live TablesDB catalog loaded: ${parsed.VIDEO_SERIES.length} anime groups, ${parsed.YOUTUBE_CHANNELS.length} YouTube channels.`,
+                `Live TablesDB catalog loaded: ${parsed.VIDEO_SERIES.length} TV series, ${parsed.YOUTUBE_CHANNELS.length} YouTube channels.`,
                 false
             );
         }
@@ -454,7 +454,7 @@ function renderVideoCatalogAdmin() {
             ? (group.displayName || group.name || group.id)
             : (group.displayTitle || group.title || group.id);
         const small = document.createElement('small');
-        small.textContent = `${kind === 'youtube' ? 'YouTube' : 'Anime'} · ${group.id}`;
+        small.textContent = `${kind === 'youtube' ? 'YouTube' : 'TV series'} · ${group.id}`;
         copy.append(strong, small);
         const editGroup = document.createElement('button');
         editGroup.type = 'button';

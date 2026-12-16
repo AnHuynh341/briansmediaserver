@@ -403,8 +403,8 @@ async function editVideoGroupInlinePolished(kind, groupId) {
         : (group.displayTitle || group.title || group.sourceTitle || group.id);
 
     const values = await openAdminEditor({
-        title: kind === 'youtube' ? 'Edit channel' : 'Edit anime series',
-        kicker: kind === 'youtube' ? 'YouTube archive' : 'Anime catalog',
+        title: kind === 'youtube' ? 'Edit channel' : 'Edit TV series',
+        kicker: kind === 'youtube' ? 'YouTube archive' : 'TV series catalog',
         subtitle: currentName,
         icon: kind === 'youtube' ? 'fa-video' : 'fa-film',
         fields: [
