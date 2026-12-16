@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 VIDEO_TYPES = {".mkv", ".mp4", ".m4v", ".mov", ".webm", ".avi", ".ts", ".m2ts", ".mpg", ".mpeg", ".flv"}
+IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp", ".gif", ".tif", ".tiff"}
 TEXT_CODECS = {"ass", "ssa", "subrip", "srt", "text", "webvtt", "mov_text"}
 LANGUAGES = dict(eng="en", vie="vi", jpn="ja", kor="ko", chi="zh", zho="zh",
                  spa="es", fre="fr", fra="fr", ger="de", deu="de", ita="it",
@@ -113,6 +114,30 @@ def subtitles(source, streams, language_labels):
     return tracks
 
 
+@dataclass(frozen=True)
+class ImageFile:
+    path: Path
+    signature: tuple
+
+    def check(self, root):
+        if (self.path.is_symlink() or not self.path.resolve().is_relative_to(root)
+                or not self.path.is_file() or stamp(self.path) != self.signature):
+            raise ValueError(f"Thumbnail changed. Choose it again: {self.path}")
+
+
+def inspect_image(path, root):
+    if path.suffix.lower() not in IMAGE_TYPES:
+        raise ValueError("Choose an image file")
+    image = ImageFile(path, stamp(path))
+    image.check(root)
+    streams = probe(path).get("streams", [])
+    if not any(s.get("codec_type") == "video" and s.get("width") and s.get("height")
+               and s.get("codec_name") in {"mjpeg", "png", "webp", "av1", "bmp", "gif", "tiff"}
+               for s in streams):
+        raise ValueError("No supported picture found")
+    return image
+
+
 @dataclass
 class Clip:
     path: Path
@@ -126,6 +151,13 @@ class Clip:
     selected: set[int] = field(default_factory=set)
     audio_index: int = 0
     transcode: bool = False
+    thumbnail: ImageFile | float | None = None
+
+    @property
+    def thumbnail_label(self):
+        if isinstance(self.thumbnail, ImageFile):
+            return self.thumbnail.path.name
+        return "Auto" if self.thumbnail is None else f"Frame at {self.thumbnail:g}s"
 
     @property
     def playback_title(self):
@@ -154,6 +186,10 @@ class Clip:
         return [self.tracks[i] for i in sorted(self.selected)]
 
     def check(self, root):
+        if isinstance(self.thumbnail, ImageFile):
+            self.thumbnail.check(root)
+        elif self.thumbnail is not None and not 0 <= self.thumbnail < self.duration:
+            raise ValueError(f"Thumbnail time outside {self.path.name}")
         for path, expected in [(self.path, self.signature)] + [
             (s.path, s.signature) for s in self.chosen if s.path
         ]:
@@ -194,10 +230,18 @@ class Target:
     season: int = 1
     start: int = 1
     year: int = field(default_factory=lambda: datetime.now().year)
+    # A queued source path, published thumbnail URL, or a local picture.
+    # None keeps the current artwork or uses the first new episode.
+    cover: Path | str | ImageFile | None = None
 
     @property
     def series(self):
         return self.kind == "anime"
+
+    def published_covers(self, catalog):
+        group = next((g for g in catalog.get("VIDEO_SERIES", []) if g["id"] == self.id), {})
+        return {e["thumbnailPath"]: f"E{e['number']} · {e.get('title', '')}"
+                for e in group.get("episodes", []) if e.get("thumbnailPath")}
 
 
 @dataclass
@@ -220,6 +264,10 @@ def plan(catalog, target, clips):
         group = {}
     elif not group or group_name(group) != target.name:
         raise ValueError("Destination has changed. Reopen video-add.")
+    if isinstance(target.cover, Path) and target.cover not in {clip.path for clip in clips}:
+        raise ValueError("The cover episode was removed. Choose a series cover again.")
+    if isinstance(target.cover, str) and target.cover not in target.published_covers(catalog):
+        raise ValueError("The selected episode artwork has changed. Choose a series cover again.")
     folder = (group.get("sourceTitle") or group.get("title") or target.name) if target.series else target.id
     if not folder or folder in (".", "..") or re.search(r"[/\\\x00-\x1f]", folder):
         raise ValueError("Unsafe destination folder. Use a name without slashes.")
@@ -256,15 +304,14 @@ def plan(catalog, target, clips):
     return jobs
 
 
-def append_jobs(catalog, target, jobs):
+def append_jobs(catalog, target, jobs, uploaded_cover=None):
     _, library, items = LIBRARIES[target.kind]
     groups = catalog.setdefault(library, [])
     if target.new:
         group = {"id": target.id, "description": "", items: []}
         if target.series:
-            poster = "/" + quote(jobs[0].key.rsplit("/", 1)[0]) + "/series-thumbnail.jpg"
             group.update(title=target.name, sourceTitle=target.name, displayTitle=target.name,
-                         year=target.year, genre="TV series", posterPath=poster, backdropPath=poster)
+                         year=target.year, genre="TV series")
         else:
             group.update(name=target.name, sourceName=target.name, displayName=target.name)
         groups.append(group)
@@ -273,6 +320,18 @@ def append_jobs(catalog, target, jobs):
     group[items].extend(job.item for job in jobs)
     if target.series:
         group[items].sort(key=lambda item: int(item["number"]))
+        if isinstance(target.cover, Path):
+            poster = next(j.item["thumbnailPath"] for j in jobs if j.clip.path == target.cover)
+        elif isinstance(target.cover, ImageFile):
+            if not uploaded_cover:
+                raise ValueError("Series cover upload missing")
+            poster = uploaded_cover
+        elif target.new:
+            poster = "/" + quote(jobs[0].key.rsplit("/", 1)[0]) + "/series-thumbnail.jpg"
+        else:
+            poster = target.cover
+        if poster:
+            group.update(posterPath=poster, backdropPath=poster)
     group["updatedAt"] = datetime.now(timezone.utc).isoformat()
 
 
@@ -282,6 +341,10 @@ def ffmpeg(source, output, *args, seek=None):
                     "-protocol_whitelist", "file", *input_options, "-i", str(source), *args, str(output)], check=True)
     if not output.is_file() or not output.stat().st_size:
         raise ValueError(f"Missing output: {output.name}")
+
+
+def make_thumbnail(source, output, seek=None):
+    ffmpeg(source, output, "-frames:v", "1", "-q:v", "2", "-update", "1", seek=seek)
 
 
 def encode(clip, destination):
@@ -307,8 +370,11 @@ def encode(clip, destination):
                "-c:s", "webvtt")
         if "-->" not in out.read_text(encoding="utf-8"):
             raise ValueError(f"No cues found for {track.label}")
-    seek = min(clip.duration * .25, max(0, clip.duration - 1))
-    ffmpeg(movie, destination / "thumbnail.jpg", "-frames:v", "1", "-q:v", "2", seek=seek)
+    if isinstance(clip.thumbnail, ImageFile):
+        make_thumbnail(clip.thumbnail.path, destination / "thumbnail.jpg")
+    else:
+        seek = clip.thumbnail if clip.thumbnail is not None else min(clip.duration * .25, max(0, clip.duration - 1))
+        make_thumbnail(movie, destination / "thumbnail.jpg", seek)
 
 
 def upload(directory, remote):
@@ -318,6 +384,9 @@ def upload(directory, remote):
 
 def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_media=False):
     jobs = plan(get_catalog(), target, clips)
+    uploaded_cover = None
+    if isinstance(target.cover, ImageFile):
+        target.cover.check(root)
     for job in jobs:
         job.clip.check(root)
         if keep_media:
@@ -334,7 +403,21 @@ def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_
             encode(job.clip, directory)
             job.clip.check(root)
             upload(directory, remote.rstrip("/") + "/" + job.key)
-            if i == 0 and target.series and target.new:
+            if i == 0 and target.series and isinstance(target.cover, ImageFile):
+                poster = Path(tmp) / "poster"
+                poster.mkdir()
+                picture = poster / "cover.jpg"
+                target.cover.check(root)
+                make_thumbnail(target.cover.path, picture)
+                target.cover.check(root)
+                # A new object keeps immutable uploads and existing cached artwork safe.
+                digest = hashlib.sha256(picture.read_bytes()).hexdigest()[:24]
+                filename = f"series-thumbnail-{digest}.jpg"
+                picture.rename(poster / filename)
+                folder = job.key.rsplit("/", 1)[0]
+                upload(poster, remote.rstrip("/") + "/" + folder)
+                uploaded_cover = "/" + quote(folder + "/" + filename)
+            elif i == 0 and target.series and target.new and target.cover is None:
                 poster = Path(tmp) / "poster"
                 poster.mkdir()
                 (poster / "series-thumbnail.jpg").hardlink_to(directory / "thumbnail.jpg")
@@ -348,6 +431,6 @@ def publish(target, clips, root, media, remote, get_catalog, save_catalog, keep_
     live = get_catalog()
     if plan(live, target, clips) != jobs:
         raise ValueError("The destination changed during upload. Catalog left unchanged.")
-    append_jobs(live, target, jobs)
+    append_jobs(live, target, jobs, uploaded_cover)
     save_catalog(live)
     print(f"Published {len(jobs)} video(s) to {target.name}. Source files kept.")

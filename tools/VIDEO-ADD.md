@@ -20,13 +20,15 @@ Use `video-add --preview` to try the controls with a blank catalog. Preview perf
 
 ## Prepare a batch
 
-Use **B** (lowercase or uppercase) to go back one step. Left, Esc, Backspace and Q never leave a menu or the review screen.
+Use **B** (lowercase or uppercase) to go back one step. Left, Esc, Backspace and Q never leave a menu or the summary screen.
 
 1. Choose TV series or YouTube channel, then an existing destination or a new name. Existing series keep their internal IDs, original storage names and `anime/` paths.
 2. Browse from `/srv` or set `VIDEO_SOURCE_ROOT` or `--root PATH`. All entries are visible. Symlinks, special files and non-video files are dimmed. Only readable, supported regular videos can be added. Enter opens a folder. Press B to go up one folder, or back to the destination menu at the root. Space toggles a video and A adds all supported videos in this directory. You can select across folders.
 3. Right opens the highlighted selection's settings. Use Up and Down to move, Enter to edit the override, and Space to toggle subtitle tracks or cycle audio and encoding. Clear the override with Ctrl-U, then Enter. Esc undoes the current text edit. Left moves focus from the settings to the file list. Further Left presses do nothing. While typing, Left moves the cursor and B enters text. Terminals narrower than 74 columns use one panel at a time.
-4. End jumps to **Continue**. Press Enter to review the natural path order, titles, subtitles and episode numbers. Enter on a video goes back to that file. B returns to the list. For TV series, adjust season and first episode here. Episode numbers must remain unique across the series because the site identifies episodes by number.
-5. End jumps to the last action. Enter opens confirmation. Only typing `PUBLISH` and pressing Enter starts processing. Ctrl-C exits. Selections are kept in memory for this session.
+4. Highlight **Continue** with End and press Enter to open **Thumbnails**. Choose a video to use an automatic frame, a time in seconds or MM:SS, or an image file. The image browser starts beside the video. Use `../` to browse up to the configured source root and B to cancel. Image choices include JPG, PNG, WebP, GIF, BMP, TIFF and AVIF where supported by FFmpeg.
+5. For TV series, choose **Series cover** to use a queued episode, a published episode in the same series, or an image file. New series default to the first queued thumbnail. Existing series keep their cover and backdrop unless you change them. The YouTube channel view uses the first available video thumbnail.
+6. End and Enter on **Continue to summary** open the final summary. Check titles, encoding, subtitles, thumbnails and the destination. For TV series, adjust the season and first episode here. Episode numbers must remain unique across the series because the site identifies episodes by number.
+7. Use B to revisit the thumbnail choices or Enter on a video to edit it in the browser. To start processing, highlight **Confirm upload** with End and press Enter. No text confirmation is required. Preview mode ends with **Finish preview** and never uploads. Ctrl-C exits. Selections are kept in memory for this session.
 
 The default name comes from the embedded container title, matching yt-dlp `.info.json` title, or video stream title, in that order. When none is available, `Pilot [1080p].mkv` becomes `Pilot [1080p]`. A nonblank override takes priority. The reviewed title is saved in both the site catalog and the exported MP4 metadata. The original file stays untouched.
 
@@ -34,7 +36,7 @@ Embedded text subtitles appear first, followed by matching SRT, VTT, ASS or SSA 
 
 ## Check the encoding plan
 
-The MP4 row in the editor and each title in Review show the planned work. The video re-encode count includes **Encode video** and **Encode both**. Changing the selected audio stream or toggling forced encoding updates the plan.
+The MP4 row in the editor and each title in the final summary show the planned work. The video re-encode count includes **Encode video** and **Encode both**. Changing the selected audio stream or toggling forced encoding updates the plan.
 
 | Action | Video | Selected audio, if present |
 | --- | --- | --- |
@@ -43,11 +45,11 @@ The MP4 row in the editor and each title in Review show the planned work. The vi
 | Encode video | Convert to H.264 8-bit | Copy |
 | Encode both | Convert to H.264 8-bit | Convert to AAC |
 
-The input extension alone never triggers a video encode. For instance, an MKV with compatible H.264 video and AC3 audio shows **Encode audio**. Highlight a file in Review to see the source video codec, pixel format and planned video operation. Subtitles and thumbnail extraction are separate from this count.
+The input extension alone never triggers a video encode. For instance, an MKV with compatible H.264 video and AC3 audio shows **Encode audio**. Highlight a file in the final summary to see the source video codec, pixel format and planned video operation. Subtitles and thumbnail extraction are separate from this count.
 
 ## Publication and recovery
 
-The picker copies compatible H.264 8-bit 4:2:0 video and AAC audio, converting other inputs as needed. Use `--transcode` to start with forced encoding. New TV series use the first thumbnail for artwork. Each video is staged separately under `VIDEO_MEDIA_ROOT`. The picker keeps all originals, removes temporary files and retains finished local episode folders only with `--keep-media`.
+The picker copies compatible H.264 8-bit 4:2:0 video and AAC audio, converting other inputs as needed. Use `--transcode` to start with forced encoding. Custom series images use versioned JPEG filenames so updating a cover preserves the previous R2 object. Each video is staged separately under `VIDEO_MEDIA_ROOT`. The picker keeps all originals, removes temporary files and retains finished local episode folders only with `--keep-media`.
 
 Only the planned objects go to R2. The tool uses immutable rclone copies and verifies sizes before saving one catalog update. It rereads the catalog and checks the destination again before saving. Appwrite uses one shared JSON row. Avoid simultaneous publication by the download worker or admin edits during the final save.
 

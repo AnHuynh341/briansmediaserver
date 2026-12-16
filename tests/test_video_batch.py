@@ -171,13 +171,76 @@ class BatchTests(unittest.TestCase):
             self.assertTrue(picker.browse())
         self.assertEqual(picker.cache[self.paths[0]].override, "Bby")
 
-    def test_review_requires_explicit_confirmation(self):
-        keys = [c.KEY_END, "\n", "\n", c.KEY_LEFT, "\x1b", "b", c.KEY_END, "\n", *"PUBLISH", "\n"]
+    def test_summary_requires_focused_confirm_but_no_typing(self):
+        keys = [c.KEY_END, c.KEY_LEFT, "\x1b", "b", c.KEY_END, "\n"]
         picker = self.picker(keys)
         with patch.object(batch, "probe", return_value=MEDIA):
             picker.select(self.paths[0])
-        self.assertFalse(picker.review({}))
-        self.assertTrue(picker.review({}))
+        with patch.object(picker, "prompt", side_effect=AssertionError("Unexpected text prompt")):
+            self.assertIs(picker.review({}), False)
+            self.assertTrue(picker.review({}))
+        rendered = [call.args[2] for call in picker.screen.addstr.call_args_list]
+        self.assertTrue(any("Confirm upload" in row for row in rendered))
+        self.assertFalse(any("PUBLISH" in row for row in rendered))
+
+    def test_thumbnail_step_keeps_choices_when_going_back(self):
+        keys = ["\n", c.KEY_DOWN, c.KEY_DOWN, "\n", c.KEY_DOWN, "\n",
+                c.KEY_DOWN, "\n", *"00:12", "\n", c.KEY_END, "\n", "b", "b"]
+        picker = self.picker(keys, width=48)
+        picker.target = self.series
+        picker.cache = {clip.path: clip for clip in self.clips}
+        picker.selected = set(picker.cache)
+        self.assertTrue(picker.thumbnails({}))
+        self.assertIs(picker.review({}), False)
+        self.assertFalse(picker.thumbnails({}))
+        self.assertEqual(self.series.cover, self.paths[1])
+        self.assertEqual(self.clips[0].thumbnail, 12)
+        self.assertIsNone(self.clips[1].thumbnail)
+        jobs = batch.plan({}, self.series, self.clips)
+        catalog = {}
+        batch.append_jobs(catalog, self.series, jobs)
+        group = catalog["VIDEO_SERIES"][0]
+        self.assertEqual(group["posterPath"], jobs[1].item["thumbnailPath"])
+        self.assertEqual(group["backdropPath"], group["posterPath"])
+        with self.assertRaisesRegex(ValueError, "removed"):
+            batch.plan({}, self.series, self.clips[:1])
+
+    def test_existing_series_preserves_or_uses_published_artwork(self):
+        old = dict(number=1, title="Pilot", thumbnailPath="/anime/old/S01E01/thumbnail.jpg")
+        group = dict(id="a-b", title="A & B", episodes=[old], posterPath="cover", backdropPath="backdrop")
+        self.series.new = False
+        self.series.start = 2
+        for cover in (None, old["thumbnailPath"]):
+            catalog = {"VIDEO_SERIES": [copy.deepcopy(group)]}
+            self.series.cover = cover
+            jobs = batch.plan(catalog, self.series, self.clips)
+            batch.append_jobs(catalog, self.series, jobs)
+            saved = catalog["VIDEO_SERIES"][0]
+            self.assertEqual(saved["posterPath"], cover or "cover")
+            self.assertEqual(saved["backdropPath"], cover or "backdrop")
+        with self.assertRaisesRegex(ValueError, "artwork"):
+            batch.plan({"VIDEO_SERIES": [dict(group, episodes=[])]}, self.series, self.clips)
+
+    def test_thumbnail_time_and_image_validation(self):
+        picker = self.picker([c.KEY_DOWN, "\n", *"09:59", "\n", "b"])
+        picker.choose_thumbnail(self.clips[0])
+        self.assertIsNone(self.clips[0].thumbnail)
+        picture = self.root / "test.png"
+        picture.touch()
+        link = self.root / "link.jpg"
+        link.symlink_to(picture)
+        with self.assertRaises(ValueError):
+            batch.inspect_image(link, self.root)
+        with patch.object(batch, "probe", return_value={"streams": [
+            {"codec_type": "video", "codec_name": "png", "width": 50, "height": 50}
+        ]}):
+            picker = self.picker([c.KEY_END, "\n", "\n"])
+            picker.choose_thumbnail(self.clips[0])
+        self.assertEqual(self.clips[0].thumbnail.path, picture)
+        picture.write_bytes(b"replaced")
+        with patch.object(batch, "encode") as encode, self.assertRaisesRegex(ValueError, "Thumbnail changed"):
+            batch.publish(self.channel, self.clips, self.root, self.root/"out", "remote", dict, Mock())
+        encode.assert_not_called()
 
     def test_processing_labels_match_ffmpeg_options(self):
         clip = self.clips[0]
@@ -220,6 +283,48 @@ class BatchTests(unittest.TestCase):
         self.assertTrue(any("Video re-encodes  1/2" in row for row in rendered))
         self.assertTrue(any("Encode audio  Long title" in row for row in rendered))
         self.assertTrue(any("Encode video  Display title" in row for row in rendered))
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "ffprobe", "rclone")), "media tools unavailable")
+    def test_publish_image_frame_and_custom_cover(self):
+        def create(source, *args):
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi",
+                            "-i", source, *map(str, args)], check=True)
+
+        def dimensions(path):
+            stream = batch.probe(path)["streams"][0]
+            self.assertEqual(stream["codec_name"], "mjpeg")
+            return stream["width"], stream["height"]
+
+        for path in self.paths:
+            create("testsrc2=s=160x120:d=2", "-c:v", "libx264", path)
+        cover = self.root / "Bìa.png"
+        image = self.root / "episode.png"
+        create("color=red:s=100x140", "-frames:v", 1, cover)
+        create("color=blue:s=200x100", "-frames:v", 1, image)
+        clips = [batch.inspect(p, {}) for p in self.paths]
+        clips[0].thumbnail = batch.inspect_image(image, self.root)
+        clips[1].thumbnail = 1.25
+        self.series.new = False
+        self.series.cover = batch.inspect_image(cover, self.root)
+        catalog = {"VIDEO_SERIES": [dict(id="a-b", title="A & B", episodes=[], posterPath="old")]}
+        remote = self.root / "remote"
+        folder = remote / "anime" / "A & B"
+        folder.mkdir(parents=True)
+        old = folder / "series-thumbnail.jpg"
+        old.write_bytes(b"original")
+        save = Mock()
+        batch.publish(self.series, clips, self.root, self.root/"out", str(remote),
+                      lambda: copy.deepcopy(catalog), save)
+        saved = save.call_args.args[0]["VIDEO_SERIES"][0]
+        self.assertEqual(saved["posterPath"], saved["backdropPath"])
+        self.assertEqual(dimensions(folder / Path(saved["posterPath"]).name), (100, 140))
+        self.assertEqual(old.read_bytes(), b"original")
+        self.assertEqual(dimensions(folder / "S01E01/thumbnail.jpg"), (200, 100))
+        frame = folder / "S01E02/thumbnail.jpg"
+        self.assertEqual(dimensions(frame), (160, 120))
+        expected = self.root / "expected.jpg"
+        batch.make_thumbnail(folder / "S01E02/video.mp4", expected, 1.25)
+        self.assertEqual(frame.read_bytes(), expected.read_bytes())
 
     @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "ffprobe", "rclone")), "media tools unavailable")
     def test_media_pipeline_with_local_rclone(self):

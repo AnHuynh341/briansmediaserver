@@ -137,9 +137,9 @@ class Picker:
             elif isinstance(key, str) and key.isprintable() and len(value) < limit:
                 value, pos = value[:pos] + key + value[pos:], pos + 1
 
-    def menu(self, title, labels, index=0):
+    def menu(self, title, labels, index=0, help_text="↑↓  Move    Enter  Choose    B  Back"):
         while True:
-            self.frame(title, "↑↓  Move    Enter  Choose    B  Back")
+            self.frame(title, help_text)
             for y, i in enumerate(window(index, len(labels), self.rows), 3):
                 self.put(y, 2, "  " + labels[i] + "  ", ACTIVE if i == index else 0)
             key = self.key()
@@ -342,6 +342,120 @@ class Picker:
             except (OSError, ValueError, subprocess.TimeoutExpired) as error:
                 self.message = str(error)
 
+    def choose_image(self, directory):
+        while True:
+            try:
+                options = [(kind, path) for kind, path in self.entries(directory)
+                           if kind in ("dir", "up") or
+                           (kind == "other" and path.suffix.lower() in batch.IMAGE_TYPES
+                            and not path.is_symlink() and path.is_file())]
+            except OSError as exc:
+                self.message = str(exc)
+                if directory == self.root:
+                    return None
+                directory = directory.parent
+                continue
+            labels = ["../" if k == "up" else p.name + ("/" if k == "dir" else "") for k, p in options]
+            if not options:
+                self.message = "No images in this folder."
+                return None
+            index = self.menu(f"Image · {directory}", labels)
+            if index is None:
+                return None
+            kind, path = options[index]
+            try:
+                if kind in ("dir", "up"):
+                    if path.is_symlink() or not path.resolve().is_relative_to(self.root):
+                        raise ValueError("Outside browser root")
+                    directory = path
+                else:
+                    return batch.inspect_image(path, self.root)
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                self.message = str(exc)
+
+    def choose_thumbnail(self, clip):
+        while True:
+            choice = self.menu(f"Thumbnail · {clip.playback_title}",
+                               ["Automatic frame", "Frame at a specific time", "Image file"])
+            if choice is None:
+                return
+            if choice == 0:
+                clip.thumbnail = None
+            elif choice == 1:
+                raw = self.prompt(f"Seconds or MM:SS · duration {clip.duration:g}s")
+                if raw is None:
+                    continue
+                try:
+                    parts = raw.split(":")
+                    if len(parts) > 3 or any(not n.isdecimal() for n in parts[:-1]):
+                        raise ValueError
+                    if len(parts) == 3 and int(parts[1]) >= 60:
+                        raise ValueError
+                    seconds = float(parts[-1])
+                    if seconds < 0 or (len(parts) > 1 and seconds >= 60):
+                        raise ValueError
+                    for power, n in enumerate(reversed(parts[:-1]), 1):
+                        seconds += int(n) * 60 ** power
+                    if not 0 <= seconds < clip.duration:
+                        raise ValueError
+                except (ValueError, OverflowError):
+                    self.message = "Choose a time within the video."
+                    continue
+                clip.thumbnail = seconds
+            else:
+                picture = self.choose_image(clip.path.parent)
+                if picture is None:
+                    continue
+                clip.thumbnail = picture
+            return
+
+    def covers(self, catalog, clips):
+        target = self.target
+        choices = {None: "First episode in batch" if target.new else "Keep current cover"}
+        choices.update({clip.path: f"Queued E{target.start+i} · {clip.playback_title}"
+                        for i, clip in enumerate(clips)})
+        if not target.new:
+            choices.update({path: "Published " + name for path, name in target.published_covers(catalog).items()})
+        return choices
+
+    def cover_label(self, catalog, clips):
+        cover = self.target.cover
+        if isinstance(cover, batch.ImageFile):
+            return cover.path.name
+        return self.covers(catalog, clips).get(cover, "Choose again · episode removed")
+
+    def thumbnails(self, catalog):
+        clips = [self.cache[p] for p in self.order()]
+        target = self.target
+        index = 0
+        while True:
+            labels = [f"{i+1}.  {clip.thumbnail_label}  ·  {clip.playback_title}"
+                      for i, clip in enumerate(clips)]
+            if target.series:
+                labels.insert(0, "Series cover  ·  " + self.cover_label(catalog, clips))
+            labels.append("[ Continue to summary ]")
+            index = self.menu(f"Thumbnails · {target.name}", labels, index,
+                              "Enter Choose   End Continue   B Files")
+            if index is None:
+                return False
+            if index == len(labels) - 1:
+                if isinstance(target.cover, Path) and target.cover not in self.selected:
+                    self.message = "Cover episode removed. Choose a new cover."
+                    index = 0
+                    continue
+                return True
+            if target.series and index == 0:
+                choices = self.covers(catalog, clips)
+                selected = self.menu("Series cover", [*choices.values(), "Image file"])
+                if selected == len(choices):
+                    image = self.choose_image(clips[0].path.parent)
+                    if image is not None:
+                        target.cover = image
+                elif selected is not None:
+                    target.cover = list(choices)[selected]
+            else:
+                self.choose_thumbnail(clips[index - int(target.series)])
+
     def review(self, catalog):
         target = self.target
         clips = [self.cache[p] for p in self.order()]
@@ -360,25 +474,35 @@ class Picker:
             for i, clip in enumerate(clips):
                 title = clip.playback_title
                 prefix = f"E{target.start+i:02}" if target.series else f"{i+1}."
-                labels.append(f"{prefix}  {clip.action:<12}  {title}    ·   {len(clip.selected)} subs")
-            labels.append("Finish preview" if self.preview else f"Publish {len(clips)} video(s)  →")
-            self.frame(f"Review  ·  {target.name}", "Enter Edit/choose   End Last   B Back")
+                labels.append(f"{prefix}  {clip.action:<12}  {title}  ·  {len(clip.selected)} subs  ·  {clip.thumbnail_label}")
+            labels.append("[ Finish preview ]" if self.preview else f"[ Confirm upload · {len(clips)} ]")
+            last = "Finish" if self.preview else "Confirm"
+            self.frame(f"Final summary · {target.name}", f"Enter Choose   End {last}   B Thumbnails")
             self.put(1, 1, f"Video re-encodes  {encodes}/{len(clips)}  ·  Originals kept",
                      self.accent if encodes else DIM)
-            self.put(2, 1, f"{batch.LIBRARIES[target.kind][0]}  ·  Remux = stream copy", DIM)
+            info = "Cover · " + self.cover_label(catalog, clips) if target.series else "YouTube channel"
+            self.put(2, 1, info, DIM)
             for y, i in enumerate(window(index, len(labels), self.rows-1), 3):
                 self.put(y, 1, " " + labels[i] + " ", ACTIVE if i == index else 0)
             offset = index - len(settings)
             if 0 <= offset < len(clips):
                 clip = clips[offset]
                 self.put(self.h-4, 1, str(clip.path), DIM)
-                self.put(self.h-3, 1, ", ".join(t.label for t in clip.chosen) or "No subtitles")
+                subs = ", ".join(t.label for t in clip.chosen) or "No subtitles"
+                self.put(self.h-3, 1, f"Thumbnail · {clip.thumbnail_label}   |   {subs}")
                 if not self.message and not error:
                     video = clip.video.get("codec_name", "?").upper()
                     pixel_format = clip.video.get("pix_fmt", "?")
                     action = "copy" if clip.copy_video else "→ H.264 8-bit"
                     mode = "Forced" if clip.transcode else "Auto"
                     self.put(self.h-2, 1, f"{mode} · {video} {pixel_format} {action}", self.accent)
+            elif index == len(labels)-1:
+                tracks = sum(len(clip.selected) for clip in clips)
+                self.put(self.h-4, 1, f"{batch.LIBRARIES[target.kind][0]} · {target.name}", BOLD)
+                self.put(self.h-3, 1, f"{len(clips)} video(s)  ·  {tracks} subtitle track(s)")
+                if not self.message and not error:
+                    self.put(self.h-2, 1, "Preview only · no uploads" if self.preview else
+                             "Enter starts upload to R2 and updates catalog", self.accent)
             if error:
                 self.put(self.h-2, 1, error, BOLD)
             key = self.key()
@@ -398,14 +522,20 @@ class Picker:
                     found = next((i for i, (_, p) in enumerate(entries) if p == path), None)
                     if found is not None:
                         self.path, self.index = path.parent, found
-                        return False
+                        return None
                     self.selected.remove(path)
                     self.message = "Missing video removed from selection."
-                    return False
+                    return None
                 elif jobs:
-                    if self.preview or self.prompt(f"Type PUBLISH to upload {len(jobs)} to {target.name}") == "PUBLISH":
-                        return True
-                    self.message = "Nothing uploaded. Review or press B."
+                    try:
+                        if isinstance(target.cover, batch.ImageFile):
+                            target.cover.check(self.root)
+                        for clip in clips:
+                            clip.check(self.root)
+                    except (ValueError, OSError) as exc:
+                        self.message = str(exc)
+                        continue
+                    return True
             index = move(index, key, len(labels), self.rows-1)
 
     def run(self, get_catalog):
@@ -433,5 +563,9 @@ class Picker:
                 if self.target is None:
                     break
                 while self.browse():
-                    if self.review(catalog):
-                        return self.target, [self.cache[p] for p in self.order()]
+                    while self.thumbnails(catalog):
+                        result = self.review(catalog)
+                        if result is True:
+                            return self.target, [self.cache[p] for p in self.order()]
+                        if result is None:  # Edit a specific video in the browser.
+                            break
