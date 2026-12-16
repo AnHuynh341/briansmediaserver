@@ -102,16 +102,16 @@ class Picker:
         pos = len(value)
         while True:
             if inline:
-                x, y = (self.w // 2 if self.w >= 74 else 0) + 1, 7
-                self.put(6, x, label.ljust(self.w), self.accent)
+                x, y = (self.w // 2 if self.w >= 74 else 0) + 1, 5
+                self.put(4, x, label.ljust(self.w), self.accent)
                 self.put(y, x, " " * self.w)
                 self.put(self.h-1, 1, "Enter Save   Esc Undo   Ctrl-U Clear".ljust(self.w), self.accent)
             else:
                 self.frame("Edit", "Enter  Save     Esc  Cancel     Ctrl-U  Clear")
                 self.put(3, 2, label, self.accent)
                 x, y = 2, 5
-            start = max(0, pos - (self.w - x - 5) // 2)
-            before = value[start:pos]
+            # Keep the cursor visible while using the full field for long names.
+            before = fit(value[:pos][::-1], self.w - x - 3)[::-1]
             self.put(y, x, before)
             col = x + sum(map(cell_width, before))
             current = value[pos:pos+1] or " "
@@ -134,7 +134,7 @@ class Picker:
                 pos = max(0, pos - 1) if key == c.KEY_LEFT else 0
             elif key in (c.KEY_RIGHT, c.KEY_END):
                 pos = min(len(value), pos + 1) if key == c.KEY_RIGHT else len(value)
-            elif isinstance(key, str) and key.isprintable() and len(value) < limit:
+            elif isinstance(key, str) and key.isprintable() and (limit is None or len(value) < limit):
                 value, pos = value[:pos] + key + value[pos:], pos + 1
 
     def menu(self, title, labels, index=0, help_text="↑↓  Move    Enter  Choose    B  Back"):
@@ -175,7 +175,7 @@ class Picker:
                      if kind == "anime" else len(videos)) + 1
             return batch.Target(kind, batch.group_name(group), group["id"], False, start=start)
 
-    def entries(self, directory):
+    def entries(self, directory, *, boundary=None):
         folders, videos, others = [], [], []
         for path in directory.iterdir():
             try:
@@ -189,7 +189,7 @@ class Picker:
                     others.append(path)
             except OSError:
                 others.append(path)
-        return ([("up", directory.parent)] if directory != self.root else []) + [
+        return ([("up", directory.parent)] if directory != (boundary or self.root) else []) + [
             (kind, path) for kind, paths in (("dir", folders), ("video", videos), ("other", others))
             for path in sorted(paths, key=batch.natural)
         ] + [("continue", None)]
@@ -220,9 +220,10 @@ class Picker:
             return 0
         self.put(3, x, f"{clip.video['height']}p   ·   {int(clip.duration)//60}:{int(clip.duration)%60:02d}"
                  f"   ·   {clip.video.get('codec_name', '')}", self.accent)
-        self.put(4, x, "Default display name", DIM)
-        self.put(5, x, clip.title, BOLD)
-        self.put(6, x, f" Override  [ {clip.override} ] ", ACTIVE if focus == 0 else 0)
+        self.put(4, x, "Display name · Enter to edit", DIM)
+        self.put(5, x, clip.playback_title, ACTIVE if focus == 0 else BOLD)
+        if clip.override:
+            self.put(6, x, "Ctrl-U then Enter restores default", DIM)
         self.put(8, x, f"Subtitles ({len(clip.tracks)}) · first checked plays", self.accent)
         count = len(clip.tracks)
         if not count:
@@ -284,9 +285,10 @@ class Picker:
                     focus = -1
                 elif key in ENTER or key == " ":
                     if focus == 0:
-                        value = self.prompt("Override · blank uses default", clip.override, inline=True)
+                        value = self.prompt("Display name · blank uses default", clip.playback_title,
+                                            inline=True, limit=None)
                         if value is not None:
-                            clip.override = value
+                            clip.override = "" if value == clip.title else value
                     elif focus <= len(clip.tracks):
                         clip.selected.symmetric_difference_update({focus - 1})
                     elif focus == fields - 2 and clip.audio:
@@ -343,19 +345,29 @@ class Picker:
                 self.message = str(error)
 
     def choose_image(self, directory):
+        video_folder = directory
+        roots = batch.image_roots(self.root)
+        boundary = self.root
         while True:
             try:
-                options = [(kind, path) for kind, path in self.entries(directory)
+                options = [(kind, path) for kind, path in self.entries(directory, boundary=boundary)
                            if kind in ("dir", "up") or
                            (kind == "other" and path.suffix.lower() in batch.IMAGE_TYPES
                             and not path.is_symlink() and path.is_file())]
             except OSError as exc:
                 self.message = str(exc)
-                if directory == self.root:
+                if directory == boundary:
                     return None
                 directory = directory.parent
                 continue
             labels = ["../" if k == "up" else p.name + ("/" if k == "dir" else "") for k, p in options]
+            if len(roots) > 1:
+                if boundary == self.root:
+                    options.insert(0, ("sync", roots[1]))
+                    labels.insert(0, "Go to ~/sync/")
+                else:
+                    options.append(("video_folder", video_folder))
+                    labels.append("Return to video folder")
             if not options:
                 self.message = "No images in this folder."
                 return None
@@ -364,8 +376,11 @@ class Picker:
                 return None
             kind, path = options[index]
             try:
-                if kind in ("dir", "up"):
-                    if path.is_symlink() or not path.resolve().is_relative_to(self.root):
+                if kind in ("sync", "video_folder"):
+                    boundary = roots[1] if kind == "sync" else self.root
+                    directory = path
+                elif kind in ("dir", "up"):
+                    if path.is_symlink() or not path.resolve().is_relative_to(boundary):
                         raise ValueError("Outside browser root")
                     directory = path
                 else:

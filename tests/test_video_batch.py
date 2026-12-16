@@ -103,6 +103,12 @@ class BatchTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name).resolve()
+        env = patch.dict(os.environ, {"HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
         self.paths = [self.root / f"part-{n}.mkv" for n in (2, 10)]
         for path in self.paths:
             path.touch()
@@ -212,7 +218,7 @@ class BatchTests(unittest.TestCase):
         nested.touch()
         (self.root / "unrelated.txt").touch()
         (self.root / "outside").symlink_to(self.root.parent)
-        keys = [c.KEY_DOWN, " ", c.KEY_RIGHT, "\n", *"Edited", "\n", c.KEY_DOWN, " ",
+        keys = [c.KEY_DOWN, " ", c.KEY_RIGHT, "\n", "\x15", *"Edited", "\n", c.KEY_DOWN, " ",
                 c.KEY_LEFT, c.KEY_LEFT, c.KEY_UP, "\n", " ", c.KEY_LEFT, "b", c.KEY_END, "\n"]
         for width in (48, 96):
             picker = self.picker(keys, width)
@@ -241,7 +247,76 @@ class BatchTests(unittest.TestCase):
                               c.KEY_LEFT, c.KEY_LEFT, c.KEY_END, "\n"])
         with patch.object(batch, "probe", return_value=MEDIA):
             self.assertTrue(picker.browse())
-        self.assertEqual(picker.cache[self.paths[0]].override, "Bby")
+        self.assertEqual(picker.cache[self.paths[0]].override, "Display titleBby")
+
+    def test_edit_prefilled_filename_reopen_cancel_and_reset(self):
+        data = copy.deepcopy(MEDIA)
+        data["format"].pop("tags")
+        for width in (48, 96):
+            picker = self.picker([" ", c.KEY_RIGHT, "\n", c.KEY_BACKSPACE, "3", "\n",
+                                  "\n", c.KEY_HOME, "第", "\n", "\n", "!", "\x1b",
+                                  c.KEY_LEFT, c.KEY_END, "\n"], width)
+            with patch.object(batch, "probe", return_value=data):
+                self.assertTrue(picker.browse())
+            clip = picker.cache[self.paths[0]]
+            self.assertEqual(clip.playback_title, "第part-3")
+            self.assertEqual(clip.path.name, "part-2.mkv")
+            self.assertTrue(clip.path.exists())
+            rendered = [call.args[2] for call in picker.screen.addstr.call_args_list]
+            self.assertIn("part-2", rendered)
+            self.assertIn("第part-3", rendered)
+            picker.screen.get_wch.side_effect = [c.KEY_HOME, c.KEY_RIGHT, "\n", "\x15", "\n",
+                                                c.KEY_LEFT, c.KEY_END, "\n"]
+            self.assertTrue(picker.browse())
+            self.assertEqual(clip.playback_title, "part-2")
+            self.assertEqual(clip.override, "")
+
+    def test_sync_shortcut_for_thumbnail_and_series_cover(self):
+        sync = self.home / "sync"
+        (sync / "art").mkdir(parents=True)
+        picture = sync / "art" / "Bìa.png"
+        picture.touch()
+        other = self.home / "private.jpg"
+        other.touch()
+        (sync / "escape").symlink_to(self.home)
+        (sync / "movie.mp4").touch()
+        # Enter sync, open art, skip ../, select the image.
+        choose = ["\n", "\n", c.KEY_DOWN, "\n"]
+        picker = self.picker(["\n", c.KEY_END, "\n", *choose,
+                              c.KEY_DOWN, "\n", c.KEY_END, "\n", *choose, c.KEY_END, "\n"])
+        picker.target = self.series
+        picker.cache = {self.paths[0]: self.clips[0]}
+        picker.selected = set(picker.cache)
+        with patch.object(batch, "probe", return_value={"streams": [
+            {"codec_type": "video", "codec_name": "png", "width": 80, "height": 80}
+        ]}):
+            self.assertTrue(picker.thumbnails({}))
+        self.assertEqual(self.series.cover.path, picture)
+        self.assertEqual(self.clips[0].thumbnail.path, picture)
+        self.series.cover.check(self.root)
+        self.clips[0].check(self.root)
+        self.assertEqual(picker.path, self.root)
+        with self.assertRaises(ValueError):
+            picker.select(sync / "movie.mp4")
+        with self.assertRaises(ValueError):
+            batch.inspect_image(other, self.root)
+        with self.assertRaises(ValueError):
+            batch.inspect_image(sync / "escape" / other.name, self.root)
+        picture.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Thumbnail changed"):
+            self.series.cover.check(self.root)
+
+    def test_sync_return_to_video_folder(self):
+        (self.home / "sync").mkdir()
+        folder = self.root / "series"
+        folder.mkdir()
+        picture = folder / "local.jpg"
+        picture.touch()
+        picker = self.picker(["\n", "\n", c.KEY_END, "\n"])
+        with patch.object(batch, "probe", return_value={"streams": [
+            {"codec_type": "video", "codec_name": "mjpeg", "width": 80, "height": 80}
+        ]}):
+            self.assertEqual(picker.choose_image(folder).path, picture)
 
     def test_summary_requires_focused_confirm_but_no_typing(self):
         keys = [c.KEY_END, c.KEY_LEFT, "\x1b", "b", c.KEY_END, "\n"]
@@ -369,8 +444,10 @@ class BatchTests(unittest.TestCase):
 
         for path in self.paths:
             create("testsrc2=s=160x120:d=2", "-c:v", "libx264", path)
-        cover = self.root / "Bìa.png"
-        image = self.root / "episode.png"
+        sync = self.home / "sync"
+        sync.mkdir()
+        cover = sync / "Bìa.png"
+        image = sync / "episode.png"
         create("color=red:s=100x140", "-frames:v", 1, cover)
         create("color=blue:s=200x100", "-frames:v", 1, image)
         clips = [batch.inspect(p, {}) for p in self.paths]

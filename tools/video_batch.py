@@ -116,13 +116,25 @@ def subtitles(source, streams, language_labels):
     return tracks
 
 
+def image_roots(root):
+    """The extra location applies only to artwork, including publication checks."""
+    try:
+        sync = (Path.home() / "sync").resolve(strict=True)
+        if sync.is_dir() and sync != root:
+            return (root, sync)
+    except (OSError, RuntimeError):
+        pass
+    return (root,)
+
+
 @dataclass(frozen=True)
 class ImageFile:
     path: Path
     signature: tuple
 
     def check(self, root):
-        if (self.path.is_symlink() or not self.path.resolve().is_relative_to(root)
+        resolved = self.path.resolve()
+        if (self.path.is_symlink() or not any(resolved.is_relative_to(base) for base in image_roots(root))
                 or not self.path.is_file() or stamp(self.path) != self.signature):
             raise ValueError(f"Thumbnail changed. Choose it again: {self.path}")
 
