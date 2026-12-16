@@ -53,9 +53,11 @@ After confirmation, each video's FFmpeg step uses one terminal line. The bar tra
 
 The picker copies compatible H.264 8-bit 4:2:0 video and AAC audio, converting other inputs as needed. Use `--transcode` to start with forced encoding. Custom series images use versioned JPEG filenames so updating a cover preserves the previous R2 object. Each video is staged separately under `VIDEO_MEDIA_ROOT`. The picker keeps all originals, removes temporary files and retains finished local episode folders only with `--keep-media`.
 
-Only the planned objects go to R2. The tool uses immutable rclone copies and verifies sizes before saving one catalog update. It rereads the catalog and checks the destination again before saving. Appwrite uses one shared JSON row. Avoid simultaneous publication by the download worker or admin edits during the final save.
+Each video is published separately. The picker copies its files to R2 with immutable rclone uploads, verifies sizes, rereads the Appwrite catalog, checks the destination and saves that video before starting the next one. Look for `[1/8] Published` to confirm the catalog save. A new series uses the first episode's thumbnail until a later episode chosen as its cover is published. Existing series keep their artwork until the chosen episode is ready.
 
-If processing or verification fails, earlier uploads can remain in R2 without catalog entries. Check the printed destination and the live catalog before retrying, especially after a network timeout. Conflicting objects are not replaced. If using `--keep-media`, also check for completed local folders before retrying.
+If the batch stops, previously published videos stay listed. The current video can still have files in R2 without a catalog entry if interrupted during upload or before Appwrite confirms the save. Check the printed destination and live catalog before retrying. Select only the remaining files in the existing group and verify the starting episode number. If using `--keep-media`, check for completed local folders too. Conflicting objects are never replaced.
+
+For long uploads, start `tmux new -s video-add` on the VPS and run `video-add` inside it. Reconnect with `tmux attach -t video-add` after an SSH disconnect. The picker does not automatically resume a stopped process. Appwrite uses one shared JSON row, so avoid simultaneous catalog writes from the download worker or admin tools.
 
 Use `--add-subtitle` to attach subtitles to a published video. Use `--legacy` for the previous installed engines. Positional sources and legacy artwork options also use that workflow, including its original source cleanup behavior. Pass `--keep-source` to those engines to keep downloads.
 
