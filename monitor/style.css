@@ -474,7 +474,8 @@ body {
 
 
 .delivery-panel-meta {
-
+  max-width: 100%;
+  flex-wrap: wrap;
   display: flex;
 
   align-items: flex-start;
@@ -760,6 +761,9 @@ body {
 
 
 .probe-health-content {
+  /* Keep the intrinsic canvas width from pushing the counts out of the panel. */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 
   flex: 1;
 
@@ -775,6 +779,7 @@ body {
 
 
 .probe-health-chart-box {
+  min-width: 0;
 
   position: relative;
 
@@ -1273,6 +1278,13 @@ body {
 /* ============================================================
    RESPONSIVE — MEDIUM
 ============================================================ */
+
+@media (min-width: 761px) and (max-width: 1150px) {
+  .delivery-panel-header { flex-wrap: wrap; }
+  .delivery-panel-meta { width: 100%; justify-content: space-between; gap: 10px; }
+  .delivery-panel-meta .legend { justify-content: flex-start; }
+  .summary-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 @media (max-width: 1150px) {
 
