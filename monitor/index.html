@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0"
+  >
+
+  <meta
+    name="description"
+    content="W41IT service monitoring dashboard"
+  >
+
+  <title>W41IT Monitor</title>
+
+  <link
+    rel="stylesheet"
+    href="./style.css?v=20261226-1"
+  >
+
+  <script
+    src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"
+    defer
+  ></script>
+
+  <script
+    src="./app.js?v=20261226-1"
+    defer
+  ></script>
+
+  <script
+    src="./throughput.js?v=20261226-1"
+    defer
+  ></script>
+</head>
+
+
+<body>
+
+  <main class="dashboard">
+
+    <!-- =====================================================
+         HEADER
+    ====================================================== -->
+
+    <header class="topbar">
+
+      <div class="title-container">
+
+        <h1>
+
+          <a
+            class="site-title"
+            href="../"
+            aria-label="Return to the W41IT media library"
+            title="Back to the media library"
+          >
+            W41IT
+          </a>
+
+          <span class="monitor-title">
+            Monitor
+          </span>
+
+        </h1>
+
+      </div>
+
+
+      <div class="topbar-right">
+
+        <div class="report-picker" id="report-picker" hidden>
+          <label for="report-date">Daily reports</label>
+          <select id="report-date"></select>
+          <a id="open-report" target="_blank" rel="noopener noreferrer">View ↗</a>
+        </div>
+        <div class="feed-state" role="status">
+          <span class="live-badge" data-state="loading">
+            <span class="live-dot"></span><span id="feed-label">Loading</span>
+          </span>
+          <div class="update-time"><strong id="last-update"></strong></div>
+        </div>
+      </div>
+    </header>
+
+    <p class="monitor-note" id="analytics-note" hidden></p>
+    <p class="monitor-note" id="charts-note" hidden>Charts are unavailable. Current readings are shown below.</p>
+
+    <!-- =====================================================
+         DASHBOARD GRID
+    ====================================================== -->
+
+    <div class="dashboard-grid">
+
+
+      <!-- ===================================================
+           VISITS
+      ==================================================== -->
+
+      <section class="panel visits-panel">
+
+        <div class="panel-header">
+
+          <div>
+
+            <span class="panel-kicker">
+              WEB ANALYTICS
+            </span>
+
+            <h2>
+              Visits — last 24 hours
+            </h2>
+
+          </div>
+
+
+          <div class="visits-controls">
+
+            <button
+              id="bot-filter-toggle"
+              class="bot-filter-toggle"
+              type="button"
+              aria-pressed="false"
+              aria-label="Exclude bot traffic from visit counts"
+            >
+              Exclude bots: No
+            </button>
+
+
+            <div class="big-number">
+
+              <strong id="visits-today">
+              —
+              </strong>
+
+              <span>
+                today
+              </span>
+
+            </div>
+
+          </div>
+
+        </div>
+
+
+        <div class="chart-box">
+
+          <canvas id="visits-chart"></canvas>
+
+        </div>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           PAGE LOAD TIME
+      ==================================================== -->
+
+      <section class="panel page-load-panel">
+
+        <div class="panel-header">
+
+          <div>
+
+            <span class="panel-kicker">
+              SITE PERFORMANCE
+            </span>
+
+            <h2>
+              Average page load — 24h
+            </h2>
+
+          </div>
+
+
+          <div class="big-number">
+
+            <strong id="page-load-now">
+              —
+            </strong>
+
+            <span>
+              ms
+            </span>
+
+          </div>
+
+        </div>
+
+
+        <div class="chart-box">
+
+          <canvas id="page-load-chart"></canvas>
+
+        </div>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           SERVICE HEALTH
+      ==================================================== -->
+
+      <section class="panel health-panel">
+
+        <div class="panel-header compact-header">
+
+          <div>
+
+            <span class="panel-kicker">
+              CURRENT
+            </span>
+
+            <h2>
+              Service health
+            </h2>
+
+          </div>
+
+        </div>
+
+
+        <div class="health-list">
+
+
+          <!-- FRONTEND -->
+
+          <div class="health-row">
+
+            <div class="health-name">
+
+              <span
+                class="status-dot"
+                id="frontend-dot"
+              ></span>
+
+
+              <div>
+
+                <strong>
+                  Frontend
+                </strong>
+
+                <small>
+                  Cloudflare · GitHub Pages
+                </small>
+
+              </div>
+
+            </div>
+
+
+            <div class="health-value">
+
+              <strong id="frontend-ms">
+                --
+              </strong>
+
+              <span>
+                ms
+              </span>
+
+            </div>
+
+
+            <span
+              class="health-status"
+              id="frontend-status"
+            >
+              —
+            </span>
+
+          </div>
+
+
+
+          <!-- DATABASE -->
+
+          <div class="health-row">
+
+            <div class="health-name">
+
+              <span
+                class="status-dot"
+                id="database-dot"
+              ></span>
+
+
+              <div>
+
+                <strong>
+                  Database
+                </strong>
+
+                <small>
+                  Appwrite
+                </small>
+
+              </div>
+
+            </div>
+
+
+            <div class="health-value">
+
+              <strong id="database-ms">
+                --
+              </strong>
+
+              <span>
+                ms
+              </span>
+
+            </div>
+
+
+            <span
+              class="health-status"
+              id="database-status"
+            >
+              —
+            </span>
+
+          </div>
+
+
+
+          <!-- STORAGE -->
+
+          <div class="health-row">
+
+            <div class="health-name">
+
+              <span
+                class="status-dot"
+                id="storage-dot"
+              ></span>
+
+
+              <div>
+
+                <strong>
+                  Storage
+                </strong>
+
+                <small>
+                  Cloudflare R2
+                </small>
+
+              </div>
+
+            </div>
+
+
+            <div class="health-value">
+
+              <strong id="storage-ms">
+                --
+              </strong>
+
+              <span>
+                ms
+              </span>
+
+            </div>
+
+
+            <span
+              class="health-status"
+              id="storage-status"
+            >
+              —
+            </span>
+
+          </div>
+
+        </div>
+
+      </section>
+
+
+
+
+      <!-- ===================================================
+           R2 HISTORY
+      ==================================================== -->
+
+      <section class="panel r2-history-panel">
+
+        <div class="panel-header delivery-panel-header">
+
+          <div>
+
+            <span class="panel-kicker">
+              AUDIO DELIVERY
+            </span>
+
+            <h2>
+              Average response time — last 24 hours
+            </h2>
+
+          </div>
+
+
+          <div class="delivery-panel-meta">
+
+            <div class="legend">
+
+            <span>
+
+              <i class="legend-dot average"></i>
+
+              Average
+
+            </span>
+
+
+            <span>
+
+              <i class="legend-dot worst"></i>
+
+              Worst
+
+            </span>
+
+
+
+
+            </div>
+
+
+            <div class="big-number delivery-average">
+              <strong id="audio-response-now">—</strong>
+              <span>ms average</span>
+            </div>
+
+          </div>
+
+        </div>
+
+
+        <div class="chart-box r2-chart-box">
+
+          <canvas id="r2-chart"></canvas>
+
+        </div>
+
+      </section>
+
+
+
+      <!-- ===================================================
+           AUDIO PROBE HEALTH
+      ==================================================== -->
+
+      <section class="panel probe-health-panel audio-health-panel">
+
+        <div class="panel-header compact-header">
+
+          <div>
+            <span class="panel-kicker">AUDIO RELIABILITY</span>
+            <h2>Probe health — last 24 hours</h2>
+          </div>
+
+        </div>
+
+        <div class="probe-health-content">
+
+          <div class="probe-health-chart-box">
+            <canvas id="audio-health-chart"></canvas>
+            <div class="probe-health-center">
+              <strong id="audio-health-percent">—</strong>
+              <span>good</span>
+            </div>
+          </div>
+
+          <div class="probe-health-legend">
+            <span><i class="probe-health-dot good"></i>Good <strong id="audio-health-good">0</strong></span>
+            <span><i class="probe-health-dot slow"></i>Slow <strong id="audio-health-slow">0</strong></span>
+            <span><i class="probe-health-dot unstable"></i>Unstable <strong id="audio-health-unstable">0</strong></span>
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- ===================================================
+           R2 LIVE PROBE
+      ==================================================== -->
+
+      <section class="panel samples-panel">
+
+        <div class="panel-header compact-header">
+
+          <div>
+
+            <span class="panel-kicker">
+              LIVE PROBE
+            </span>
+
+            <h2>
+              Current audio sample latency
+            </h2>
+
+          </div>
+
+        </div>
+
+
+        <div
+          class="sample-bars"
+          id="sample-bars"
+        ></div>
+
+      </section>
+
+
+      <!-- ===================================================
+           VIDEO PROBE HEALTH
+      ==================================================== -->
+
+      <section class="panel probe-health-panel video-health-panel">
+
+        <div class="panel-header compact-header">
+
+          <div>
+            <span class="panel-kicker">VIDEO RELIABILITY</span>
+            <h2>Probe health — last 24 hours</h2>
+          </div>
+
+        </div>
+
+        <div class="probe-health-content">
+
+          <div class="probe-health-chart-box">
+            <canvas id="video-health-chart"></canvas>
+            <div class="probe-health-center">
+              <strong id="video-health-percent">—</strong>
+              <span>good</span>
+            </div>
+          </div>
+
+          <div class="probe-health-legend">
+            <span><i class="probe-health-dot good"></i>Good <strong id="video-health-good">0</strong></span>
+            <span><i class="probe-health-dot slow"></i>Slow <strong id="video-health-slow">0</strong></span>
+            <span><i class="probe-health-dot unstable"></i>Unstable <strong id="video-health-unstable">0</strong></span>
+          </div>
+
+        </div>
+
+      </section>
+
+
+      <!-- ===================================================
+           VIDEO FETCH TIME
+      ==================================================== -->
+
+      <section class="panel video-fetch-panel">
+
+        <div class="panel-header delivery-panel-header">
+
+          <div>
+            <span class="panel-kicker">VIDEO DELIVERY</span>
+            <h2>Average response time — last 24 hours</h2>
+          </div>
+
+          <div class="delivery-panel-meta">
+
+            <div class="legend">
+              <span><i class="legend-dot average"></i>Average</span>
+              <span><i class="legend-dot worst"></i>Worst</span>
+            </div>
+
+            <div class="big-number delivery-average">
+              <strong id="video-fetch-now">—</strong>
+              <span>ms average</span>
+            </div>
+
+          </div>
+
+        </div>
+
+        <div class="chart-box video-chart-box">
+          <canvas id="video-fetch-chart"></canvas>
+        </div>
+
+      </section>
+
+
+      <!-- ===================================================
+           VIDEO LIVE PROBE
+      ==================================================== -->
+
+      <section class="panel video-probes-panel">
+
+        <div class="panel-header compact-header">
+
+          <div>
+            <span class="panel-kicker">LIVE PROBE</span>
+            <h2>Current video sample latency</h2>
+          </div>
+
+        </div>
+
+        <div
+          class="sample-bars video-sample-bars"
+          id="video-sample-bars"
+        ></div>
+
+      </section>
+
+
+      <!-- ===================================================
+           SUMMARY
+      ==================================================== -->
+
+      <section class="summary-strip">
+
+
+        <div class="summary-item summary-split">
+
+          <div class="summary-metric">
+            <span>Audio stored</span>
+            <strong id="stored-data">—</strong>
+          </div>
+
+          <div class="summary-metric">
+            <span>Video stored</span>
+            <strong id="video-stored-data">—</strong>
+          </div>
+
+        </div>
+
+
+        <div class="summary-item summary-split">
+
+          <div class="summary-metric">
+            <span>Audio file count</span>
+            <strong id="object-count">—</strong>
+          </div>
+
+          <div class="summary-metric">
+            <span>Video file count</span>
+            <strong id="video-object-count">—</strong>
+          </div>
+
+        </div>
+
+
+        <div class="summary-item">
+
+          <span>
+            Visits today
+          </span>
+
+          <strong id="summary-visits">
+              —
+          </strong>
+
+        </div>
+
+
+        <div class="summary-item">
+
+          <span>
+            Page load
+          </span>
+
+          <strong id="summary-page-load">
+              —
+          </strong>
+
+        </div>
+
+
+        <div class="summary-item">
+
+          <span>
+            R2 average
+          </span>
+
+          <strong id="summary-r2">
+              —
+          </strong>
+
+        </div>
+
+      </section>
+
+    </div>
+
+
+
+    <!-- =====================================================
+         FOOTER
+    ====================================================== -->
+
+    <footer class="footer">
+
+      <span>
+        <a href="../">← Media library</a>
+      </span>
+
+      <span>
+        <a href="https://github.com/AnHuynh341/briansmediaserver">briansmediaserver</a>
+      </span>
+
+    </footer>
+
+  </main>
+
+</body>
+
+</html>
